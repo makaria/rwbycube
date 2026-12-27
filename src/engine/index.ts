@@ -59,3 +59,25 @@ export {
   type SolveOptions,
   type SolveResult,
 } from "./solver/index.ts";
+
+export {
+  SolverClient,
+  type SolverClientDeps,
+  type SolverWorkerLike,
+} from "./solver/solverClient.ts";
+
+export {
+  computeSessionState,
+  computeTps,
+  createFreshSession,
+  recordMove,
+  stepCursor,
+  type SolveSession,
+  type TimerPhase,
+} from "./session.ts";
+
+export {
+  decodeSolveShare,
+  encodeSolveShare,
+  type SharedSolvePayload,
+} from "./shareCodec.ts";
