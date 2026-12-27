@@ -1,0 +1,64 @@
+{
+  "id": "rwby-default",
+  "name": "RWBY (Cinder & Ozpin)",
+  "description": "Team RWBY paired as Red vs White and Black vs Yellow, with Cinder (Ember Orange) and Ozpin (Emerald Green).",
+  "faces": {
+    "R": {
+      "face": "R",
+      "label": "Ruby Rose",
+      "color": "#CC0000",
+      "rgba": "rgba(204, 0, 0, 1)",
+      "accents": ["#1A1A1A", "#C0C0C0"],
+      "image": null
+    },
+    "L": {
+      "face": "L",
+      "label": "Weiss Schnee",
+      "color": "#FFFFFF",
+      "rgba": "rgba(255, 255, 255, 1)",
+      "accents": ["#A1E3FF", "#1A2F4C"],
+      "image": null
+    },
+    "F": {
+      "face": "F",
+      "label": "Blake Belladonna",
+      "color": "#111111",
+      "rgba": "rgba(17, 17, 17, 1)",
+      "accents": ["#4A2E3B", "#F2F2F2"],
+      "image": null
+    },
+    "B": {
+      "face": "B",
+      "label": "Yang Xiao Long",
+      "color": "#FFCC00",
+      "rgba": "rgba(255, 204, 0, 1)",
+      "accents": ["#FF8000", "#593E2F"],
+      "image": null
+    },
+    "U": {
+      "face": "U",
+      "label": "Cinder Fall",
+      "color": "#FF4500",
+      "rgba": "rgba(255, 69, 0, 1)",
+      "accents": ["#FFBF00", "#2B2B2B"],
+      "image": null
+    },
+    "D": {
+      "face": "D",
+      "label": "Ozpin",
+      "color": "#1B4D3E",
+      "rgba": "rgba(27, 77, 62, 1)",
+      "accents": ["#2F4F4F", "#C0C0C0"],
+      "image": null
+    }
+  },
+  "extraCharacters": {
+    "salem": {
+      "label": "Salem",
+      "color": "#4B2C5E",
+      "rgba": "rgba(75, 44, 94, 1)",
+      "accents": ["#E8E8EE", "#1A1218"],
+      "image": null
+    }
+  }
+}
