@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { CubeFace, CubeState, Move, MoveModifier } from "../engine/index.ts";
 import type { CubeTheme } from "../themes/index.ts";
-import { SliceAnimator } from "./animation/sliceAnimator.ts";
+import { SliceAnimator, type CommitMeta } from "./animation/sliceAnimator.ts";
 import { CubeCameraController, type CameraMode } from "./camera/cameraController.ts";
 import { mapViewFaceToCanonical } from "./camera/viewBasis.ts";
 import {
@@ -10,6 +10,7 @@ import {
   type CubeMeshRig,
 } from "./cube/cubeGeometry.ts";
 import { CubeMaterialBank } from "./cube/cubeMaterials.ts";
+import { CubeDragController } from "./interaction/dragController.ts";
 import {
   setupStudioLighting,
   type LightingMode,
@@ -22,7 +23,12 @@ export interface CubeViewportOptions {
   cameraMode?: CameraMode;
   lightingMode?: LightingMode;
   showFaceLabels?: boolean;
-  onStateChange?: (state: CubeState, lastMove: Move | null, animating: boolean) => void;
+  onStateChange?: (
+    state: CubeState,
+    lastMove: Move | null,
+    animating: boolean,
+    meta?: CommitMeta,
+  ) => void;
   onContextLost?: () => void;
   onContextRestored?: () => void;
 }
@@ -51,6 +57,7 @@ export class CubeViewport {
   private readonly materials: CubeMaterialBank;
   private readonly cubeRig: CubeMeshRig;
   private readonly sliceAnimator: SliceAnimator;
+  private readonly dragController: CubeDragController;
 
   private readonly resizeObserver: ResizeObserver;
   private readonly prevCamPos = new THREE.Vector3();
@@ -60,6 +67,7 @@ export class CubeViewport {
     state: CubeState,
     lastMove: Move | null,
     animating: boolean,
+    meta?: CommitMeta,
   ) => void;
   private readonly onContextLost?: () => void;
   private readonly onContextRestored?: () => void;
@@ -119,8 +127,8 @@ export class CubeViewport {
     this.cubeRig = createCubeMeshRig(options.state, this.materials);
     this.scene.add(this.cubeRig.cubeGroup);
 
-    this.sliceAnimator = new SliceAnimator(this.cubeRig, options.state, (nextState, move) => {
-      this.onStateChange?.(nextState, move, this.sliceAnimator.isAnimating());
+    this.sliceAnimator = new SliceAnimator(this.cubeRig, options.state, (nextState, move, meta) => {
+      this.onStateChange?.(nextState, move, this.sliceAnimator.isAnimating(), meta);
     });
 
     this.cameraController = new CubeCameraController(
@@ -133,6 +141,15 @@ export class CubeViewport {
         onChange: this.handleControlsChange,
       },
     );
+
+    this.dragController = new CubeDragController({
+      domElement: this.renderer.domElement,
+      camera: this.camera,
+      cubeRig: this.cubeRig,
+      sliceAnimator: this.sliceAnimator,
+      cameraController: this.cameraController,
+      requestRender: this.requestRender,
+    });
 
     this.updateResponsiveFraming(width, height);
     this.camera.position.copy(DEFAULT_CAMERA_DIR).multiplyScalar(this.idealDistance);
@@ -360,6 +377,7 @@ export class CubeViewport {
       this.handleContextRestored,
     );
 
+    this.dragController.dispose();
     this.sliceAnimator.dispose();
     this.cameraController.dispose();
     this.cubeRig.dispose();

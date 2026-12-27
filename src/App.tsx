@@ -249,9 +249,7 @@ export default function App() {
         </div>
 
         <p className="rounded-full border border-black/10 bg-white/70 px-3.5 py-1 text-center text-xs font-medium opacity-80 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-zinc-900/70">
-          Keys: U D L R F B (Shift = &apos;) ·{" "}
-          {prefs.cameraMode === "free-tumble" ? "Drag to tumble" : "Drag to orbit"} · Double-click
-          to reset
+          Drag a face to twist · Drag background to orbit · Keys: U D L R F B (Shift = &apos;)
         </p>
       </footer>
 

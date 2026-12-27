@@ -37,6 +37,7 @@ const CORE_HEIGHT_SEGMENTS = 24;
 export interface CubeMeshRig {
   readonly cubeGroup: THREE.Group;
   readonly cubieGroups: ReadonlyMap<string, THREE.Group>;
+  readonly pickableMeshes: readonly THREE.Mesh[];
   syncMaterials(materials: CubeMaterialBank): void;
   dispose(): void;
 }
@@ -98,6 +99,7 @@ function getStickerEuler(face: CubeFace): THREE.Euler {
 export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank): CubeMeshRig {
   const cubeGroup = new THREE.Group();
   const cubieGroups = new Map<string, THREE.Group>();
+  const pickableMeshes: THREE.Mesh[] = [];
   const bodyMeshes: THREE.Mesh[] = [];
   const stickerMeshesByFace: Record<CubeFace, THREE.Mesh[]> = {
     U: [],
@@ -134,12 +136,15 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
     group.name = cubie.id;
 
     const body = new THREE.Mesh(cubieGeometry, materials.getBodyMaterial());
+    body.userData.cubieId = cubie.id;
     bodyMeshes.push(body);
+    pickableMeshes.push(body);
     group.add(body);
 
     for (const face of getCubieHomeFaces(cubie.home)) {
       const [nx, ny, nz] = FACE_NORMALS[face];
       const sticker = new THREE.Mesh(stickerGeometry, materials.getStickerMaterial(face));
+      sticker.userData.cubieId = cubie.id;
       sticker.position.set(
         nx * STICKER_FACE_DISTANCE,
         ny * STICKER_FACE_DISTANCE,
@@ -147,6 +152,7 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
       );
       sticker.rotation.copy(getStickerEuler(face));
       stickerMeshesByFace[face].push(sticker);
+      pickableMeshes.push(sticker);
       group.add(sticker);
     }
 
@@ -157,6 +163,7 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
   return {
     cubeGroup,
     cubieGroups,
+    pickableMeshes,
     syncMaterials(nextMaterials: CubeMaterialBank) {
       coreMesh.material = nextMaterials.getCoreMaterial();
       const bodyMat = nextMaterials.getBodyMaterial();

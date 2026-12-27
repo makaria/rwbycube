@@ -10,6 +10,8 @@ Standalone Three.js rendering layer (zero React imports). Reads canonical `CubeS
 | `animation/sliceAnimator.ts` | Queues slice turns, rotates 9 cubies via `pivot.attach()`, and snaps to canonical `CubeState` after each turn. |
 | `camera/cameraController.ts` | Switches between `OrbitControls` (`"orbit"`, default) and `ArcballControls` (`"free-tumble"`), restoring `camera.up` on switch. |
 | `camera/viewBasis.ts` | Maps viewer-relative faces (`U/D/L/R/F/B` on screen) to canonical cube faces from the camera's quaternion. |
+| `interaction/dragController.ts` | Raycaster state machine (`IDLE → DRAG_PENDING → DRAG_SLICE`) for dragging any slice in 3D. |
+| `interaction/dragMath.ts` | Projects 2D pointer drag deltas onto 3D face tangents to select slice axis and rotation sign. |
 | `cube/cubeGeometry.ts` | Cube dimension constants + 3 shared geometries + 26-cubie mesh hierarchy (`createCubeMeshRig`). |
 | `cube/cubeMaterials.ts` | PBR (`MeshPhysicalMaterial`) + Unlit (`MeshBasicMaterial`) material bank, `CanvasTexture` labels, and `.dispose()`. |
 | `lighting/studioLighting.ts` | Switchable `studio` / `glossy` / `unlit` lighting via baked `RoomEnvironment` IBL + Hemisphere/Directional lights. |

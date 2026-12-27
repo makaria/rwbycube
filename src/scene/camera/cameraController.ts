@@ -109,6 +109,10 @@ export class CubeCameraController {
     }
   }
 
+  setEnabled(enabled: boolean): void {
+    this.controls.enabled = enabled;
+  }
+
   update(): void {
     this.controls.update();
   }
