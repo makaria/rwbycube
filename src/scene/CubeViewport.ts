@@ -1,7 +1,9 @@
 import * as THREE from "three";
-import type { CubeState } from "../engine/index.ts";
+import type { CubeFace, CubeState, Move, MoveModifier } from "../engine/index.ts";
 import type { CubeTheme } from "../themes/index.ts";
+import { SliceAnimator } from "./animation/sliceAnimator.ts";
 import { CubeCameraController, type CameraMode } from "./camera/cameraController.ts";
+import { mapViewFaceToCanonical } from "./camera/viewBasis.ts";
 import {
   CUBE_BOUNDING_RADIUS,
   createCubeMeshRig,
@@ -13,7 +15,6 @@ import {
   type LightingMode,
   type StudioLightingRig,
 } from "./lighting/studioLighting.ts";
-import { rotationMatrixToQuaternion } from "./math/mathBridge.ts";
 
 export interface CubeViewportOptions {
   theme: CubeTheme;
@@ -21,6 +22,7 @@ export interface CubeViewportOptions {
   cameraMode?: CameraMode;
   lightingMode?: LightingMode;
   showFaceLabels?: boolean;
+  onStateChange?: (state: CubeState, lastMove: Move | null, animating: boolean) => void;
   onContextLost?: () => void;
   onContextRestored?: () => void;
 }
@@ -36,8 +38,8 @@ const ORIGIN = new THREE.Vector3(0, 0, 0);
 const UP_VECTOR = new THREE.Vector3(0, 1, 0);
 
 /**
- * Standalone Three.js viewport for rendering the 3x3x3 magic cube.
- * Owns its WebGLRenderer, camera framing, camera controller, and demand-driven render loop.
+ * Standalone Three.js viewport for rendering and animating the 3x3x3 magic cube.
+ * Owns its WebGLRenderer, camera framing, camera controller, slice animator, and demand-driven render loop.
  */
 export class CubeViewport {
   private readonly container: HTMLElement;
@@ -48,11 +50,17 @@ export class CubeViewport {
   private readonly lighting: StudioLightingRig;
   private readonly materials: CubeMaterialBank;
   private readonly cubeRig: CubeMeshRig;
+  private readonly sliceAnimator: SliceAnimator;
 
   private readonly resizeObserver: ResizeObserver;
   private readonly prevCamPos = new THREE.Vector3();
   private readonly prevCamQuat = new THREE.Quaternion();
   private readonly tweenTarget = new THREE.Vector3();
+  private readonly onStateChange?: (
+    state: CubeState,
+    lastMove: Move | null,
+    animating: boolean,
+  ) => void;
   private readonly onContextLost?: () => void;
   private readonly onContextRestored?: () => void;
 
@@ -73,6 +81,7 @@ export class CubeViewport {
 
   constructor(container: HTMLElement, options: CubeViewportOptions) {
     this.container = container;
+    this.onStateChange = options.onStateChange;
     this.onContextLost = options.onContextLost;
     this.onContextRestored = options.onContextRestored;
 
@@ -109,7 +118,10 @@ export class CubeViewport {
     });
     this.cubeRig = createCubeMeshRig(options.state, this.materials);
     this.scene.add(this.cubeRig.cubeGroup);
-    this.syncFromState(options.state);
+
+    this.sliceAnimator = new SliceAnimator(this.cubeRig, options.state, (nextState, move) => {
+      this.onStateChange?.(nextState, move, this.sliceAnimator.isAnimating());
+    });
 
     this.cameraController = new CubeCameraController(
       this.camera,
@@ -228,32 +240,54 @@ export class CubeViewport {
       this.needsRender = true;
     }
 
+    const sliceMoved = this.sliceAnimator.update(dt);
+
     this.prevCamPos.copy(this.camera.position);
     this.prevCamQuat.copy(this.camera.quaternion);
     this.cameraController.update();
 
-    // Stop requesting frames once damping settles so idle GPU usage drops to 0%.
+    // Stop requesting frames once damping and slice animations settle so idle GPU drops to 0%.
     const moved =
       this.prevCamPos.distanceToSquared(this.camera.position) > 1e-8 ||
       1 - Math.abs(this.prevCamQuat.dot(this.camera.quaternion)) > 1e-8;
 
-    if (this.needsRender || moved) {
+    if (this.needsRender || moved || sliceMoved) {
       this.renderer.render(this.scene, this.camera);
       this.needsRender = false;
     }
 
-    if (moved || this.resetTween !== null) {
+    if (moved || this.resetTween !== null || this.sliceAnimator.isAnimating()) {
       this.rafId = requestAnimationFrame(this.renderFrame);
     }
   };
 
-  syncFromState(state: CubeState): void {
-    for (const cubie of state.cubies) {
-      const group = this.cubeRig.cubieGroups.get(cubie.id);
-      if (!group) continue;
-      group.position.set(cubie.pos[0], cubie.pos[1], cubie.pos[2]);
-      group.quaternion.copy(rotationMatrixToQuaternion(cubie.orientation));
-    }
+  getCubeState(): CubeState {
+    return this.sliceAnimator.getState();
+  }
+
+  isAnimating(): boolean {
+    return this.sliceAnimator.isAnimating();
+  }
+
+  enqueueMove(move: Move, durationSec?: number): void {
+    this.sliceAnimator.enqueueMove(move, durationSec);
+    this.requestRender();
+  }
+
+  enqueueMoves(moves: readonly Move[], durationSec?: number): void {
+    if (moves.length === 0) return;
+    this.sliceAnimator.enqueueMoves(moves, durationSec);
+    this.requestRender();
+  }
+
+  enqueueViewMove(viewFace: CubeFace, modifier: MoveModifier = "", durationSec?: number): void {
+    const canonicalFace = mapViewFaceToCanonical(viewFace, this.camera.quaternion);
+    this.enqueueMove(`${canonicalFace}${modifier}` as Move, durationSec);
+  }
+
+  resetCube(state: CubeState): void {
+    this.sliceAnimator.syncState(state);
+    this.onStateChange?.(state, null, false);
     this.requestRender();
   }
 
@@ -326,6 +360,7 @@ export class CubeViewport {
       this.handleContextRestored,
     );
 
+    this.sliceAnimator.dispose();
     this.cameraController.dispose();
     this.cubeRig.dispose();
     this.materials.dispose();
