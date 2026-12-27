@@ -1,4 +1,5 @@
 export { CubeViewport, type CubeViewportOptions } from "./CubeViewport.ts";
+export { CubeCameraController, type CameraMode } from "./camera/cameraController.ts";
 export {
   CORE_RADIUS,
   CUBIE_BEVEL_RADIUS,
@@ -11,5 +12,9 @@ export {
   type CubeMeshRig,
 } from "./cube/cubeGeometry.ts";
 export { CubeMaterialBank } from "./cube/cubeMaterials.ts";
-export { setupStudioLighting, type StudioLightingRig } from "./lighting/studioLighting.ts";
+export {
+  setupStudioLighting,
+  type LightingMode,
+  type StudioLightingRig,
+} from "./lighting/studioLighting.ts";
 export { moveSpecToAxisAngle, rotationMatrixToQuaternion } from "./math/mathBridge.ts";

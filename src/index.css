@@ -27,3 +27,14 @@ body {
   );
   color: light-dark(#111827, #f3f4f6);
 }
+
+dialog.rwby-dialog {
+  margin: auto;
+  max-height: calc(100dvh - 2rem);
+  overscroll-behavior: contain;
+}
+
+dialog.rwby-dialog::backdrop {
+  background: rgba(10, 12, 18, 0.52);
+  backdrop-filter: blur(4px);
+}

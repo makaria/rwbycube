@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
+  CUBE_FACES,
   FACE_NORMALS,
   getCubieHomeFaces,
   type CubeFace,
@@ -36,6 +37,7 @@ const CORE_HEIGHT_SEGMENTS = 24;
 export interface CubeMeshRig {
   readonly cubeGroup: THREE.Group;
   readonly cubieGroups: ReadonlyMap<string, THREE.Group>;
+  syncMaterials(materials: CubeMaterialBank): void;
   dispose(): void;
 }
 
@@ -96,6 +98,15 @@ function getStickerEuler(face: CubeFace): THREE.Euler {
 export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank): CubeMeshRig {
   const cubeGroup = new THREE.Group();
   const cubieGroups = new Map<string, THREE.Group>();
+  const bodyMeshes: THREE.Mesh[] = [];
+  const stickerMeshesByFace: Record<CubeFace, THREE.Mesh[]> = {
+    U: [],
+    D: [],
+    F: [],
+    B: [],
+    R: [],
+    L: [],
+  };
 
   const coreGeometry = new THREE.SphereGeometry(
     CORE_RADIUS,
@@ -115,14 +126,15 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
     STICKER_CURVE_SEGMENTS,
   );
 
-  const core = new THREE.Mesh(coreGeometry, materials.coreMaterial);
-  cubeGroup.add(core);
+  const coreMesh = new THREE.Mesh(coreGeometry, materials.getCoreMaterial());
+  cubeGroup.add(coreMesh);
 
   for (const cubie of state.cubies) {
     const group = new THREE.Group();
     group.name = cubie.id;
 
-    const body = new THREE.Mesh(cubieGeometry, materials.bodyMaterial);
+    const body = new THREE.Mesh(cubieGeometry, materials.getBodyMaterial());
+    bodyMeshes.push(body);
     group.add(body);
 
     for (const face of getCubieHomeFaces(cubie.home)) {
@@ -134,6 +146,7 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
         nz * STICKER_FACE_DISTANCE,
       );
       sticker.rotation.copy(getStickerEuler(face));
+      stickerMeshesByFace[face].push(sticker);
       group.add(sticker);
     }
 
@@ -144,6 +157,19 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
   return {
     cubeGroup,
     cubieGroups,
+    syncMaterials(nextMaterials: CubeMaterialBank) {
+      coreMesh.material = nextMaterials.getCoreMaterial();
+      const bodyMat = nextMaterials.getBodyMaterial();
+      for (const mesh of bodyMeshes) {
+        mesh.material = bodyMat;
+      }
+      for (const face of CUBE_FACES) {
+        const stickerMat = nextMaterials.getStickerMaterial(face);
+        for (const mesh of stickerMeshesByFace[face]) {
+          mesh.material = stickerMat;
+        }
+      }
+    },
     dispose() {
       coreGeometry.dispose();
       cubieGeometry.dispose();

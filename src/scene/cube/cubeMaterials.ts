@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CUBE_FACES, type CubeFace, type CubeTheme } from "../../themes/index.ts";
+import type { LightingMode } from "../lighting/studioLighting.ts";
 
 function createFaceLabelTexture(
   face: CubeFace,
@@ -38,70 +39,136 @@ function createFaceLabelTexture(
 }
 
 /**
- * Owns Three.js PBR (Physically Based Rendering) materials and loaded sticker textures.
- * Caches per-face signatures to avoid redundant GPU texture rebuilds and cleanly `.dispose()`s replaced textures.
+ * Owns Three.js PBR (`MeshPhysicalMaterial`) and Unlit (`MeshBasicMaterial` with `toneMapped: false`)
+ * materials + loaded sticker textures. Caches per-face signatures to avoid redundant GPU texture rebuilds.
  */
 export class CubeMaterialBank {
-  readonly bodyMaterial: THREE.MeshPhysicalMaterial;
-  readonly coreMaterial: THREE.MeshStandardMaterial;
+  private readonly pbrBodyMaterial: THREE.MeshPhysicalMaterial;
+  private readonly pbrCoreMaterial: THREE.MeshStandardMaterial;
+  private readonly pbrStickers: Record<CubeFace, THREE.MeshPhysicalMaterial>;
 
-  private readonly stickerMaterials: Record<CubeFace, THREE.MeshPhysicalMaterial>;
+  private readonly unlitBodyMaterial: THREE.MeshBasicMaterial;
+  private readonly unlitCoreMaterial: THREE.MeshBasicMaterial;
+  private readonly unlitStickers: Record<CubeFace, THREE.MeshBasicMaterial>;
+
   private readonly loadedTextures = new Map<CubeFace, THREE.Texture>();
   private readonly faceSignature = new Map<CubeFace, string>();
   private readonly loader = new THREE.TextureLoader();
   private readonly maxAnisotropy: number;
+
   private currentTheme: CubeTheme;
   private showFaceLabels: boolean;
+  private lightingMode: LightingMode;
   private themeGeneration = 0;
 
   constructor(
     initialTheme: CubeTheme,
-    options?: { showFaceLabels?: boolean; maxAnisotropy?: number },
+    options?: {
+      showFaceLabels?: boolean;
+      maxAnisotropy?: number;
+      lightingMode?: LightingMode;
+    },
   ) {
     this.currentTheme = initialTheme;
     this.showFaceLabels = options?.showFaceLabels ?? false;
     this.maxAnisotropy = Math.max(1, options?.maxAnisotropy ?? 1);
+    this.lightingMode = options?.lightingMode ?? "studio";
 
-    // Satin charcoal (#1b1d22) stays slightly lighter than Blake's #111111 stickers so seams read clearly.
-    this.bodyMaterial = new THREE.MeshPhysicalMaterial({
+    this.pbrBodyMaterial = new THREE.MeshPhysicalMaterial({
       color: 0x1b1d22,
-      roughness: 0.4, // 0 = mirror, 1 = chalk; 0.4 gives soft satin plastic
-      metalness: 0.08, // non-metallic plastic with a subtle touch of depth
-      clearcoat: 0.22, // gentle topcoat sheen along beveled edges
+      roughness: 0.4,
+      metalness: 0.08,
+      clearcoat: 0.22,
       clearcoatRoughness: 0.35,
     });
-
-    // Matte dark interior box so gaps between turning cubies never reflect distracting highlights.
-    this.coreMaterial = new THREE.MeshStandardMaterial({
+    this.pbrCoreMaterial = new THREE.MeshStandardMaterial({
       color: 0x0e1014,
       roughness: 0.85,
       metalness: 0.05,
     });
 
-    this.stickerMaterials = {
-      U: this.createStickerMaterial(),
-      D: this.createStickerMaterial(),
-      F: this.createStickerMaterial(),
-      B: this.createStickerMaterial(),
-      R: this.createStickerMaterial(),
-      L: this.createStickerMaterial(),
+    this.unlitBodyMaterial = new THREE.MeshBasicMaterial({
+      color: 0x23262e,
+      toneMapped: false,
+    });
+    this.unlitCoreMaterial = new THREE.MeshBasicMaterial({
+      color: 0x0e1014,
+      toneMapped: false,
+    });
+
+    this.pbrStickers = {
+      U: this.createPbrStickerMaterial(),
+      D: this.createPbrStickerMaterial(),
+      F: this.createPbrStickerMaterial(),
+      B: this.createPbrStickerMaterial(),
+      R: this.createPbrStickerMaterial(),
+      L: this.createPbrStickerMaterial(),
+    };
+    this.unlitStickers = {
+      U: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      D: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      F: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      B: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      R: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      L: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
     };
 
+    this.syncPbrFinish();
     this.applyTheme(initialTheme);
   }
 
-  private createStickerMaterial(): THREE.MeshPhysicalMaterial {
+  private createPbrStickerMaterial(): THREE.MeshPhysicalMaterial {
     return new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.16, // glossy sticker surface
-      metalness: 0.02, // plastic/vinyl tile (non-metallic)
-      clearcoat: 0.85, // crisp studio highlight so even pure black (#111111) reads clearly
-      clearcoatRoughness: 0.12,
+      roughness: 0.22,
+      metalness: 0.02,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.14,
     });
   }
 
-  getStickerMaterial(face: CubeFace): THREE.MeshPhysicalMaterial {
-    return this.stickerMaterials[face];
+  private syncPbrFinish(): void {
+    const isGlossy = this.lightingMode === "glossy";
+    const roughness = isGlossy ? 0.14 : 0.22;
+    const clearcoat = isGlossy ? 0.92 : 0.55;
+    for (const face of CUBE_FACES) {
+      this.pbrStickers[face].roughness = roughness;
+      this.pbrStickers[face].clearcoat = clearcoat;
+    }
+  }
+
+  private setFaceAppearance(
+    face: CubeFace,
+    colorHex: string | number,
+    map: THREE.Texture | null,
+  ): void {
+    const pbr = this.pbrStickers[face];
+    pbr.color.set(colorHex);
+    pbr.map = map;
+    pbr.needsUpdate = true;
+
+    const unlit = this.unlitStickers[face];
+    unlit.color.set(colorHex);
+    unlit.map = map;
+    unlit.needsUpdate = true;
+  }
+
+  getBodyMaterial(): THREE.Material {
+    return this.lightingMode === "unlit" ? this.unlitBodyMaterial : this.pbrBodyMaterial;
+  }
+
+  getCoreMaterial(): THREE.Material {
+    return this.lightingMode === "unlit" ? this.unlitCoreMaterial : this.pbrCoreMaterial;
+  }
+
+  getStickerMaterial(face: CubeFace): THREE.Material {
+    return this.lightingMode === "unlit" ? this.unlitStickers[face] : this.pbrStickers[face];
+  }
+
+  setLightingMode(mode: LightingMode): void {
+    if (mode === this.lightingMode) return;
+    this.lightingMode = mode;
+    this.syncPbrFinish();
   }
 
   setShowFaceLabels(enabled: boolean, onTextureReady?: () => void): void {
@@ -123,27 +190,23 @@ export class CubeMaterialBank {
       }
       this.faceSignature.set(face, signature);
 
-      const mat = this.stickerMaterials[face];
       const previousTex = this.loadedTextures.get(face);
       if (previousTex) {
-        mat.map = null;
+        this.setFaceAppearance(face, faceTheme.color, null);
         previousTex.dispose();
         this.loadedTextures.delete(face);
       }
 
       if (imageSrc) {
-        mat.color.set(faceTheme.color);
+        this.setFaceAppearance(face, faceTheme.color, null);
         this.loader.load(imageSrc, (texture) => {
-          // Discard textures that finish loading after the user already switched themes.
           if (generation !== this.themeGeneration) {
             texture.dispose();
             return;
           }
           texture.colorSpace = THREE.SRGBColorSpace;
           texture.anisotropy = this.maxAnisotropy;
-          mat.color.set(0xffffff);
-          mat.map = texture;
-          mat.needsUpdate = true;
+          this.setFaceAppearance(face, 0xffffff, texture);
           this.loadedTextures.set(face, texture);
           onTextureReady?.();
         });
@@ -155,19 +218,14 @@ export class CubeMaterialBank {
           this.maxAnisotropy,
         );
         if (labelTex) {
-          mat.color.set(0xffffff);
-          mat.map = labelTex;
+          this.setFaceAppearance(face, 0xffffff, labelTex);
           this.loadedTextures.set(face, labelTex);
         } else {
-          mat.color.set(faceTheme.color);
-          mat.map = null;
+          this.setFaceAppearance(face, faceTheme.color, null);
         }
       } else {
-        mat.color.set(faceTheme.color);
-        mat.map = null;
+        this.setFaceAppearance(face, faceTheme.color, null);
       }
-
-      mat.needsUpdate = true;
     }
   }
 
@@ -180,9 +238,12 @@ export class CubeMaterialBank {
     this.loadedTextures.clear();
 
     for (const face of CUBE_FACES) {
-      this.stickerMaterials[face].dispose();
+      this.pbrStickers[face].dispose();
+      this.unlitStickers[face].dispose();
     }
-    this.bodyMaterial.dispose();
-    this.coreMaterial.dispose();
+    this.pbrBodyMaterial.dispose();
+    this.pbrCoreMaterial.dispose();
+    this.unlitBodyMaterial.dispose();
+    this.unlitCoreMaterial.dispose();
   }
 }
