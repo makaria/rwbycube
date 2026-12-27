@@ -6,10 +6,11 @@ Standalone Three.js rendering layer (zero React imports). Reads canonical `CubeS
 
 | Path | Responsibility |
 | :--- | :--- |
-| `CubeViewport.ts` | Orchestrates `Scene`, `PerspectiveCamera`, `WebGLRenderer`, `OrbitControls`, responsive framing, and demand-driven rendering. |
+| `CubeViewport.ts` | Orchestrates `Scene`, `PerspectiveCamera`, `WebGLRenderer`, camera/lighting modes, responsive framing, and demand-driven rendering. |
+| `camera/cameraController.ts` | Switches between `OrbitControls` (`"orbit"`, default) and `ArcballControls` (`"free-tumble"`), restoring `camera.up` on switch. |
 | `cube/cubeGeometry.ts` | Cube dimension constants + 3 shared geometries + 26-cubie mesh hierarchy (`createCubeMeshRig`). |
-| `cube/cubeMaterials.ts` | PBR `MeshPhysicalMaterial` bank, async `SRGBColorSpace` texture loading, and texture disposal (`CubeMaterialBank`). |
-| `lighting/studioLighting.ts` | Bakes `RoomEnvironment` IBL reflections via `PMREMGenerator` + key/fill `DirectionalLight`s (`setupStudioLighting`). |
+| `cube/cubeMaterials.ts` | PBR (`MeshPhysicalMaterial`) + Unlit (`MeshBasicMaterial`) material bank, `CanvasTexture` labels, and `.dispose()`. |
+| `lighting/studioLighting.ts` | Switchable `studio` / `glossy` / `unlit` lighting via baked `RoomEnvironment` IBL + Hemisphere/Directional lights. |
 | `math/mathBridge.ts` | Converts Layer A `RotationMatrix3` → `THREE.Quaternion` and `MoveSpec` → `{ axis, angle }`. |
 | `math/mathBridge.test.ts` | Pure-Node Vitest parity check verifying all 27 moves against Three.js quaternions. |
 
@@ -61,3 +62,5 @@ THREE.Scene
 - **Cancel camera tweens on `"start"`** so user drags never fight `Reset View`.
 - **Cache per-face signatures** before rebuilding textures, and clamp `texture.anisotropy` to `renderer.capabilities.getMaxAnisotropy()`.
 - **Restore `camera.up.set(0, 1, 0)`** when switching from `free-tumble` back to `orbit` or resetting the camera.
+
+For the full 10-topic reference (raycasting, UVs, zero-GC hot paths, `renderer.info` leak auditing, tone mapping, and testing), see [docs/threejs-best-practices.md](../../docs/threejs-best-practices.md).
