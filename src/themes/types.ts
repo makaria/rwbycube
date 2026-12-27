@@ -16,15 +16,18 @@ export const OPPOSITE_FACE: Readonly<Record<CubeFace, CubeFace>> = {
 };
 
 export type ImageFit = "cover" | "contain" | "fill";
+export type FaceImageLayout = "full-face" | "tile";
 
 /**
  * Optional image overlay for a cube face (e.g. a RWBY Chibi character portrait).
- * `src` may be a relative asset path, HTTPS URL, or base64 data URL.
+ * `src` may be a relative asset path, HTTPS URL, base64 data URL, or `idb:<key>` reference.
  */
 export interface FaceImageConfig {
   src: string;
   alt?: string;
   fit?: ImageFit;
+  /** `"full-face"` slices one image across all 3x3 stickers; `"tile"` repeats on each sticker. */
+  layout?: FaceImageLayout;
   /** 0..1, defaults to 1 */
   opacity?: number;
   /** Scale factor for zooming into the portrait, defaults to 1 */

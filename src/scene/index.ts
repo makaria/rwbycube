@@ -16,6 +16,7 @@ export {
   type CubeMeshRig,
 } from "./cube/cubeGeometry.ts";
 export { CubeMaterialBank } from "./cube/cubeMaterials.ts";
+export { SolveBurstEffect } from "./effects/solveBurst.ts";
 export {
   setupStudioLighting,
   type LightingMode,

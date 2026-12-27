@@ -9,6 +9,7 @@ interface SettingsDialogProps {
   themes: readonly CubeTheme[];
   activeTheme: CubeTheme;
   onSelectTheme: (themeId: string) => void;
+  onOpenThemeEditor: () => void;
   prefs: ViewerPrefs;
   onUpdatePrefs: (patch: Partial<ViewerPrefs>) => void;
 }
@@ -41,6 +42,7 @@ export default function SettingsDialog({
   themes,
   activeTheme,
   onSelectTheme,
+  onOpenThemeEditor,
   prefs,
   onUpdatePrefs,
 }: SettingsDialogProps) {
@@ -89,22 +91,34 @@ export default function SettingsDialog({
 
       <div className="space-y-5 overflow-y-auto p-5 text-sm">
         <section aria-label="Theme selection" className="space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <label htmlFor="settings-theme-select" className="font-medium">
               Theme
             </label>
-            <select
-              id="settings-theme-select"
-              value={activeTheme.id}
-              onChange={(e) => onSelectTheme(e.target.value)}
-              className="rounded-lg border border-black/15 bg-black/[0.03] px-2.5 py-1.5 text-sm font-medium outline-none dark:border-white/15 dark:bg-white/[0.06]"
-            >
-              {themes.map((theme) => (
-                <option key={theme.id} value={theme.id} className="text-black dark:text-white">
-                  {theme.name}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center gap-1.5">
+              <select
+                id="settings-theme-select"
+                value={activeTheme.id}
+                onChange={(e) => onSelectTheme(e.target.value)}
+                className="rounded-lg border border-black/15 bg-black/[0.03] px-2.5 py-1.5 text-sm font-medium outline-none dark:border-white/15 dark:bg-white/[0.06]"
+              >
+                {themes.map((theme) => (
+                  <option key={theme.id} value={theme.id} className="text-black dark:text-white">
+                    {theme.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenThemeEditor();
+                }}
+                className="rounded-lg border border-black/15 px-2.5 py-1.5 text-xs font-medium transition hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
+              >
+                Customize
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2">
@@ -187,6 +201,21 @@ export default function SettingsDialog({
               className="mt-1 h-4 w-4 accent-amber-600"
               checked={prefs.showFaceLabels}
               onChange={(e) => onUpdatePrefs({ showFaceLabels: e.target.checked })}
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-start justify-between gap-3">
+            <div>
+              <div className="font-medium">Sound Effects</div>
+              <p className="text-xs opacity-70">
+                Play subtle Web Audio clicks on turns and a chime when solved.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 accent-amber-600"
+              checked={prefs.soundEnabled}
+              onChange={(e) => onUpdatePrefs({ soundEnabled: e.target.checked })}
             />
           </label>
         </section>

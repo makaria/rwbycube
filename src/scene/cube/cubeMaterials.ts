@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { CUBE_FACES, type CubeFace, type CubeTheme } from "../../themes/index.ts";
+import { loadFaceImage } from "../../libs/imageStore.ts";
+import { CUBE_FACES, type CubeFace, type CubeTheme, type FaceImageLayout } from "../../themes/index.ts";
 import type { LightingMode } from "../lighting/studioLighting.ts";
 
 function createFaceLabelTexture(
@@ -53,6 +54,7 @@ export class CubeMaterialBank {
 
   private readonly loadedTextures = new Map<CubeFace, THREE.Texture>();
   private readonly faceSignature = new Map<CubeFace, string>();
+  private readonly faceLayouts = new Map<CubeFace, FaceImageLayout | null>();
   private readonly loader = new THREE.TextureLoader();
   private readonly maxAnisotropy: number;
 
@@ -165,6 +167,10 @@ export class CubeMaterialBank {
     return this.lightingMode === "unlit" ? this.unlitStickers[face] : this.pbrStickers[face];
   }
 
+  getFaceImageLayout(face: CubeFace): FaceImageLayout | null {
+    return this.faceLayouts.get(face) ?? null;
+  }
+
   setLightingMode(mode: LightingMode): void {
     if (mode === this.lightingMode) return;
     this.lightingMode = mode;
@@ -177,6 +183,25 @@ export class CubeMaterialBank {
     this.applyTheme(this.currentTheme, onTextureReady);
   }
 
+  private loadTextureUrl(
+    face: CubeFace,
+    url: string,
+    generation: number,
+    onTextureReady?: () => void,
+  ): void {
+    this.loader.load(url, (texture) => {
+      if (generation !== this.themeGeneration) {
+        texture.dispose();
+        return;
+      }
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = this.maxAnisotropy;
+      this.setFaceAppearance(face, 0xffffff, texture);
+      this.loadedTextures.set(face, texture);
+      onTextureReady?.();
+    });
+  }
+
   applyTheme(theme: CubeTheme, onTextureReady?: () => void): void {
     this.currentTheme = theme;
     const generation = ++this.themeGeneration;
@@ -184,7 +209,12 @@ export class CubeMaterialBank {
     for (const face of CUBE_FACES) {
       const faceTheme = theme.faces[face];
       const imageSrc = faceTheme.image?.src ?? "";
-      const signature = `${faceTheme.color}|${imageSrc}|${this.showFaceLabels ? faceTheme.label : ""}`;
+      const layout: FaceImageLayout | null = imageSrc
+        ? (faceTheme.image?.layout ?? "full-face")
+        : null;
+      this.faceLayouts.set(face, layout);
+
+      const signature = `${faceTheme.color}|${imageSrc}|${layout ?? ""}|${this.showFaceLabels ? faceTheme.label : ""}`;
       if (this.faceSignature.get(face) === signature) {
         continue;
       }
@@ -199,17 +229,15 @@ export class CubeMaterialBank {
 
       if (imageSrc) {
         this.setFaceAppearance(face, faceTheme.color, null);
-        this.loader.load(imageSrc, (texture) => {
-          if (generation !== this.themeGeneration) {
-            texture.dispose();
-            return;
-          }
-          texture.colorSpace = THREE.SRGBColorSpace;
-          texture.anisotropy = this.maxAnisotropy;
-          this.setFaceAppearance(face, 0xffffff, texture);
-          this.loadedTextures.set(face, texture);
-          onTextureReady?.();
-        });
+        if (imageSrc.startsWith("idb:")) {
+          const idbKey = imageSrc.slice(4);
+          void loadFaceImage(idbKey).then((dataUrl) => {
+            if (!dataUrl || generation !== this.themeGeneration) return;
+            this.loadTextureUrl(face, dataUrl, generation, onTextureReady);
+          });
+        } else {
+          this.loadTextureUrl(face, imageSrc, generation, onTextureReady);
+        }
       } else if (this.showFaceLabels) {
         const labelTex = createFaceLabelTexture(
           face,
@@ -232,6 +260,7 @@ export class CubeMaterialBank {
   dispose(): void {
     this.themeGeneration += 1;
     this.faceSignature.clear();
+    this.faceLayouts.clear();
     for (const tex of this.loadedTextures.values()) {
       tex.dispose();
     }

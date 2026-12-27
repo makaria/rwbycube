@@ -5,12 +5,14 @@ export interface ViewerPrefs {
   readonly cameraMode: CameraMode;
   readonly lightingMode: LightingMode;
   readonly showFaceLabels: boolean;
+  readonly soundEnabled: boolean;
 }
 
 export const DEFAULT_VIEWER_PREFS: ViewerPrefs = {
   cameraMode: "orbit",
   lightingMode: "studio",
   showFaceLabels: false,
+  soundEnabled: false,
 };
 
 const STORAGE_KEY = "rwbycube:viewer-prefs:v1";
@@ -36,7 +38,12 @@ function parseViewerPrefs(raw: unknown): ViewerPrefs | null {
       ? candidate.showFaceLabels
       : DEFAULT_VIEWER_PREFS.showFaceLabels;
 
-  return { cameraMode, lightingMode, showFaceLabels };
+  const soundEnabled =
+    typeof candidate.soundEnabled === "boolean"
+      ? candidate.soundEnabled
+      : DEFAULT_VIEWER_PREFS.soundEnabled;
+
+  return { cameraMode, lightingMode, showFaceLabels, soundEnabled };
 }
 
 export function createViewerPrefsStore(storage?: StorageLike | null): JsonStore<ViewerPrefs> {

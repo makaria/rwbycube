@@ -1,4 +1,5 @@
 import rwbyThemeJson from "../../themes/rwby.theme.json" with { type: "json" };
+import { RWBY_CHIBI_FACE_ART } from "./chibiAssets.ts";
 import type { CubeFace, CubeFaceTheme, CubeTheme } from "./types.ts";
 
 function toFaceTheme(
@@ -126,8 +127,45 @@ export const CLASSIC_CUBE_THEME: CubeTheme = {
   },
 };
 
+export const RWBY_CHIBI_THEME: CubeTheme = {
+  id: "rwby-chibi",
+  name: "RWBY Chibi (3×3 Picture)",
+  description: "Full-face 3×3 character emblems & portraits where center orientation matters.",
+  builtIn: true,
+  faces: {
+    R: {
+      ...RWBY_DEFAULT_THEME.faces.R,
+      image: { src: RWBY_CHIBI_FACE_ART.ruby, alt: "Chibi Ruby", layout: "full-face" },
+    },
+    L: {
+      ...RWBY_DEFAULT_THEME.faces.L,
+      image: { src: RWBY_CHIBI_FACE_ART.weiss, alt: "Chibi Weiss", layout: "full-face" },
+    },
+    F: {
+      ...RWBY_DEFAULT_THEME.faces.F,
+      image: { src: RWBY_CHIBI_FACE_ART.blake, alt: "Chibi Blake", layout: "full-face" },
+    },
+    B: {
+      ...RWBY_DEFAULT_THEME.faces.B,
+      image: { src: RWBY_CHIBI_FACE_ART.yang, alt: "Chibi Yang", layout: "full-face" },
+    },
+    U: {
+      ...RWBY_DEFAULT_THEME.faces.U,
+      image: { src: RWBY_CHIBI_FACE_ART.cinder, alt: "Chibi Cinder", layout: "full-face" },
+    },
+    D: {
+      ...RWBY_DEFAULT_THEME.faces.D,
+      image: { src: RWBY_CHIBI_FACE_ART.ozpin, alt: "Chibi Ozpin", layout: "full-face" },
+    },
+  },
+  meta: {
+    tags: ["rwby", "chibi", "picture"],
+  },
+};
+
 export const BUILT_IN_THEMES: readonly CubeTheme[] = [
   RWBY_DEFAULT_THEME,
   RWBY_SALEM_THEME,
+  RWBY_CHIBI_THEME,
   CLASSIC_CUBE_THEME,
 ] as const;

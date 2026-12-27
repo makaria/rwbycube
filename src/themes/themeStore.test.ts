@@ -34,14 +34,14 @@ describe("ThemeStore", () => {
     const store = new ThemeStore({ storage });
 
     expect(store.getActiveTheme().id).toBe(RWBY_DEFAULT_THEME.id);
-    expect(store.listThemes()).toHaveLength(3);
+    expect(store.listThemes()).toHaveLength(4);
 
     const listener = vi.fn();
     const unsub = store.subscribe(listener);
 
     const chibi = store.createCustomThemeFrom(RWBY_SALEM_THEME.id, {
-      id: "rwby-chibi",
-      name: "RWBY Chibi Pack",
+      id: "my-rwby-chibi",
+      name: "My RWBY Chibi Pack",
       overrides: {
         R: { image: { src: "/assets/chibi/ruby.png", alt: "Chibi Ruby", fit: "cover" } },
         U: { color: "#FF5500" },
@@ -52,20 +52,20 @@ describe("ThemeStore", () => {
     expect(chibi.faces.U.rgba).toBe("rgba(255, 85, 0, 1)");
     expect(chibi.faces.D.label).toBe("Salem");
 
-    store.updateFace("rwby-chibi", "L", { label: "Chibi Weiss" });
-    store.setActiveTheme("rwby-chibi");
+    store.updateFace("my-rwby-chibi", "L", { label: "Chibi Weiss" });
+    store.setActiveTheme("my-rwby-chibi");
     expect(listener).toHaveBeenCalledTimes(3);
 
     const reloaded = new ThemeStore({ storage });
-    expect(reloaded.getActiveTheme().id).toBe("rwby-chibi");
+    expect(reloaded.getActiveTheme().id).toBe("my-rwby-chibi");
     expect(reloaded.getActiveTheme().faces.L.label).toBe("Chibi Weiss");
 
-    const exported = reloaded.exportThemeJson("rwby-chibi");
-    expect(reloaded.deleteCustomTheme("rwby-chibi")).toBe(true);
+    const exported = reloaded.exportThemeJson("my-rwby-chibi");
+    expect(reloaded.deleteCustomTheme("my-rwby-chibi")).toBe(true);
     expect(reloaded.getActiveTheme().id).toBe(RWBY_DEFAULT_THEME.id);
 
     const imported = reloaded.importThemeJson(exported);
-    expect(imported.id).toBe("rwby-chibi");
+    expect(imported.id).toBe("my-rwby-chibi");
     unsub();
   });
 });

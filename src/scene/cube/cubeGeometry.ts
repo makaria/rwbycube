@@ -6,6 +6,7 @@ import {
   getCubieHomeFaces,
   type CubeFace,
   type CubeState,
+  type GridVector3,
 } from "../../engine/index.ts";
 import type { CubeMaterialBank } from "./cubeMaterials.ts";
 
@@ -42,10 +43,21 @@ export interface CubeMeshRig {
   dispose(): void;
 }
 
+interface StickerSlot {
+  readonly mesh: THREE.Mesh;
+  readonly tileIndex: number; // 0..8 for 3x3 full-face image slicing
+}
+
 function createRoundedStickerGeometry(
   size: number,
   radius: number,
   curveSegments: number,
+  uvRegion: { u0: number; v0: number; uSpan: number; vSpan: number } = {
+    u0: 0,
+    v0: 0,
+    uSpan: 1,
+    vSpan: 1,
+  },
 ): THREE.ShapeGeometry {
   const half = size / 2;
   const r = Math.min(radius, half);
@@ -64,11 +76,13 @@ function createRoundedStickerGeometry(
   const geometry = new THREE.ShapeGeometry(shape, curveSegments);
   geometry.center();
 
-  // ShapeGeometry defaults UVs to raw shape coords; normalize to [0, 1] for CanvasTexture & image maps.
+  // ShapeGeometry defaults UVs to raw shape coords; remap to [u0, u0 + uSpan] x [v0, v0 + vSpan].
   const pos = geometry.attributes.position;
   const uv = geometry.attributes.uv;
   for (let i = 0; i < pos.count; i++) {
-    uv.setXY(i, (pos.getX(i) + half) / size, (pos.getY(i) + half) / size);
+    const uNorm = (pos.getX(i) + half) / size;
+    const vNorm = (pos.getY(i) + half) / size;
+    uv.setXY(i, uvRegion.u0 + uNorm * uvRegion.uSpan, uvRegion.v0 + vNorm * uvRegion.vSpan);
   }
   uv.needsUpdate = true;
 
@@ -93,15 +107,56 @@ function getStickerEuler(face: CubeFace): THREE.Euler {
 }
 
 /**
+ * Canonical upright (col, row) tile index (0..8) on a face for 3x3 image slicing.
+ * col: 0 (left) .. 2 (right), row: 0 (bottom) .. 2 (top) matching WebGL UV origin.
+ */
+function getTileIndex(face: CubeFace, home: GridVector3): number {
+  const [hx, hy, hz] = home;
+  let uCoord = 0;
+  let vCoord = 0;
+
+  switch (face) {
+    case "F":
+      uCoord = hx;
+      vCoord = hy;
+      break;
+    case "B":
+      uCoord = -hx;
+      vCoord = hy;
+      break;
+    case "R":
+      uCoord = -hz;
+      vCoord = hy;
+      break;
+    case "L":
+      uCoord = hz;
+      vCoord = hy;
+      break;
+    case "U":
+      uCoord = hx;
+      vCoord = -hz;
+      break;
+    case "D":
+      uCoord = hx;
+      vCoord = hz;
+      break;
+  }
+
+  const col = uCoord + 1; // 0..2
+  const row = vCoord + 1; // 0..2
+  return row * 3 + col;
+}
+
+/**
  * Builds the 3D cube scene-graph (`cubeGroup -> core + 26 cubieGroups -> body + 1..3 stickers`)
- * using 3 shared GPU geometries across all pieces.
+ * using shared GPU geometries (including 9 pre-sliced 3x3 UV geometries for full-face portraits).
  */
 export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank): CubeMeshRig {
   const cubeGroup = new THREE.Group();
   const cubieGroups = new Map<string, THREE.Group>();
   const pickableMeshes: THREE.Mesh[] = [];
   const bodyMeshes: THREE.Mesh[] = [];
-  const stickerMeshesByFace: Record<CubeFace, THREE.Mesh[]> = {
+  const stickerSlotsByFace: Record<CubeFace, StickerSlot[]> = {
     U: [],
     D: [],
     F: [],
@@ -122,11 +177,24 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
     CUBIE_BEVEL_SEGMENTS,
     CUBIE_BEVEL_RADIUS,
   );
-  const stickerGeometry = createRoundedStickerGeometry(
+  const fullStickerGeometry = createRoundedStickerGeometry(
     STICKER_SIZE,
     STICKER_CORNER_RADIUS,
     STICKER_CURVE_SEGMENTS,
   );
+  const slicedStickerGeometries: THREE.ShapeGeometry[] = [];
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      slicedStickerGeometries.push(
+        createRoundedStickerGeometry(STICKER_SIZE, STICKER_CORNER_RADIUS, STICKER_CURVE_SEGMENTS, {
+          u0: col / 3,
+          v0: row / 3,
+          uSpan: 1 / 3,
+          vSpan: 1 / 3,
+        }),
+      );
+    }
+  }
 
   const coreMesh = new THREE.Mesh(coreGeometry, materials.getCoreMaterial());
   cubeGroup.add(coreMesh);
@@ -143,7 +211,12 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
 
     for (const face of getCubieHomeFaces(cubie.home)) {
       const [nx, ny, nz] = FACE_NORMALS[face];
-      const sticker = new THREE.Mesh(stickerGeometry, materials.getStickerMaterial(face));
+      const tileIndex = getTileIndex(face, cubie.home);
+      const isFullFace = materials.getFaceImageLayout(face) === "full-face";
+      const sticker = new THREE.Mesh(
+        isFullFace ? slicedStickerGeometries[tileIndex] : fullStickerGeometry,
+        materials.getStickerMaterial(face),
+      );
       sticker.userData.cubieId = cubie.id;
       sticker.position.set(
         nx * STICKER_FACE_DISTANCE,
@@ -151,7 +224,7 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
         nz * STICKER_FACE_DISTANCE,
       );
       sticker.rotation.copy(getStickerEuler(face));
-      stickerMeshesByFace[face].push(sticker);
+      stickerSlotsByFace[face].push({ mesh: sticker, tileIndex });
       pickableMeshes.push(sticker);
       group.add(sticker);
     }
@@ -172,15 +245,23 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
       }
       for (const face of CUBE_FACES) {
         const stickerMat = nextMaterials.getStickerMaterial(face);
-        for (const mesh of stickerMeshesByFace[face]) {
-          mesh.material = stickerMat;
+        const isFullFace = nextMaterials.getFaceImageLayout(face) === "full-face";
+        for (const slot of stickerSlotsByFace[face]) {
+          slot.mesh.material = stickerMat;
+          const nextGeom = isFullFace ? slicedStickerGeometries[slot.tileIndex] : fullStickerGeometry;
+          if (slot.mesh.geometry !== nextGeom) {
+            slot.mesh.geometry = nextGeom;
+          }
         }
       }
     },
     dispose() {
       coreGeometry.dispose();
       cubieGeometry.dispose();
-      stickerGeometry.dispose();
+      fullStickerGeometry.dispose();
+      for (const geom of slicedStickerGeometries) {
+        geom.dispose();
+      }
     },
   };
 }

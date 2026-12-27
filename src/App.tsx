@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import HistoryDialog from "./components/HistoryDialog.tsx";
 import ReplayBar from "./components/ReplayBar.tsx";
 import SettingsDialog from "./components/SettingsDialog.tsx";
+import ThemeEditorDialog from "./components/ThemeEditorDialog.tsx";
+import { playSolvedChime, playTurnClick, vibrate } from "./libs/audio.ts";
 import {
   SolverClient,
   applyMoves,
@@ -114,6 +116,7 @@ export default function App() {
   );
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [themeEditorOpen, setThemeEditorOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [contextLost, setContextLost] = useState(false);
   const [animating, setAnimating] = useState(false);
@@ -137,6 +140,8 @@ export default function App() {
   sessionRef.current = session;
   const activeThemeRef = useRef(activeTheme);
   activeThemeRef.current = activeTheme;
+  const soundEnabledRef = useRef(prefs.soundEnabled);
+  soundEnabledRef.current = prefs.soundEnabled;
   const solveStartPerfRef = useRef<number | null>(null);
   const suppressCommitRef = useRef(false);
   const replayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -177,6 +182,13 @@ export default function App() {
         return;
       }
 
+      if (soundEnabledRef.current) {
+        playTurnClick();
+      }
+      if (meta?.source === "drag") {
+        vibrate(10);
+      }
+
       const cur = sessionRef.current;
       let elapsedMs = 0;
       if (cur.entries.length === 0 || cur.cursor === 0) {
@@ -196,6 +208,10 @@ export default function App() {
       setHintMove(null);
 
       if (updated.phase === "solved" && cur.phase !== "solved") {
+        vp?.triggerSolveBurst(activeThemeRef.current);
+        if (soundEnabledRef.current) {
+          playSolvedChime();
+        }
         appendSolveRecord(historyStore, {
           totalMs: updated.totalMs,
           moveCount: updated.entries.length,
@@ -401,7 +417,7 @@ export default function App() {
   // Keyboard shortcuts: U D L R F B (Shift = ') and Ctrl/Cmd+Z undo
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (settingsOpen || historyOpen) return;
+      if (settingsOpen || historyOpen || themeEditorOpen) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -434,7 +450,7 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [settingsOpen, historyOpen, stepToCursor, stopReplay]);
+  }, [settingsOpen, historyOpen, themeEditorOpen, stepToCursor, stopReplay]);
 
   const handleScramble = useCallback(() => {
     stopReplay();
@@ -772,8 +788,22 @@ export default function App() {
         themes={themes}
         activeTheme={activeTheme}
         onSelectTheme={(id) => themeStore.setActiveTheme(id)}
+        onOpenThemeEditor={() => setThemeEditorOpen(true)}
         prefs={prefs}
         onUpdatePrefs={updatePrefs}
+      />
+
+      <ThemeEditorDialog
+        open={themeEditorOpen}
+        onClose={() => setThemeEditorOpen(false)}
+        theme={activeTheme}
+        onSaveTheme={(nextTheme) => {
+          themeStore.saveCustomTheme(nextTheme);
+          themeStore.setActiveTheme(nextTheme.id);
+        }}
+        onDeleteTheme={(id) => {
+          themeStore.deleteCustomTheme(id);
+        }}
       />
 
       <HistoryDialog

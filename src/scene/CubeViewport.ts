@@ -10,6 +10,7 @@ import {
   type CubeMeshRig,
 } from "./cube/cubeGeometry.ts";
 import { CubeMaterialBank } from "./cube/cubeMaterials.ts";
+import { SolveBurstEffect } from "./effects/solveBurst.ts";
 import { CubeDragController } from "./interaction/dragController.ts";
 import {
   setupStudioLighting,
@@ -58,6 +59,7 @@ export class CubeViewport {
   private readonly cubeRig: CubeMeshRig;
   private readonly sliceAnimator: SliceAnimator;
   private readonly dragController: CubeDragController;
+  private readonly solveBurst: SolveBurstEffect;
 
   private readonly resizeObserver: ResizeObserver;
   private readonly prevCamPos = new THREE.Vector3();
@@ -126,6 +128,7 @@ export class CubeViewport {
     });
     this.cubeRig = createCubeMeshRig(options.state, this.materials);
     this.scene.add(this.cubeRig.cubeGroup);
+    this.solveBurst = new SolveBurstEffect(this.scene);
 
     this.sliceAnimator = new SliceAnimator(this.cubeRig, options.state, (nextState, move, meta) => {
       this.onStateChange?.(nextState, move, this.sliceAnimator.isAnimating(), meta);
@@ -258,6 +261,7 @@ export class CubeViewport {
     }
 
     const sliceMoved = this.sliceAnimator.update(dt);
+    const burstMoved = this.solveBurst.update(dt);
 
     this.prevCamPos.copy(this.camera.position);
     this.prevCamQuat.copy(this.camera.quaternion);
@@ -268,12 +272,17 @@ export class CubeViewport {
       this.prevCamPos.distanceToSquared(this.camera.position) > 1e-8 ||
       1 - Math.abs(this.prevCamQuat.dot(this.camera.quaternion)) > 1e-8;
 
-    if (this.needsRender || moved || sliceMoved) {
+    if (this.needsRender || moved || sliceMoved || burstMoved) {
       this.renderer.render(this.scene, this.camera);
       this.needsRender = false;
     }
 
-    if (moved || this.resetTween !== null || this.sliceAnimator.isAnimating()) {
+    if (
+      moved ||
+      this.resetTween !== null ||
+      this.sliceAnimator.isAnimating() ||
+      this.solveBurst.isActive()
+    ) {
       this.rafId = requestAnimationFrame(this.renderFrame);
     }
   };
@@ -309,12 +318,25 @@ export class CubeViewport {
   }
 
   setTheme(theme: CubeTheme): void {
-    this.materials.applyTheme(theme, this.requestRender);
+    this.materials.applyTheme(theme, () => {
+      this.cubeRig.syncMaterials(this.materials);
+      this.requestRender();
+    });
+    this.cubeRig.syncMaterials(this.materials);
     this.requestRender();
   }
 
   setShowFaceLabels(enabled: boolean): void {
-    this.materials.setShowFaceLabels(enabled, this.requestRender);
+    this.materials.setShowFaceLabels(enabled, () => {
+      this.cubeRig.syncMaterials(this.materials);
+      this.requestRender();
+    });
+    this.cubeRig.syncMaterials(this.materials);
+    this.requestRender();
+  }
+
+  triggerSolveBurst(theme: CubeTheme): void {
+    this.solveBurst.trigger(theme);
     this.requestRender();
   }
 
@@ -379,6 +401,7 @@ export class CubeViewport {
 
     this.dragController.dispose();
     this.sliceAnimator.dispose();
+    this.solveBurst.dispose();
     this.cameraController.dispose();
     this.cubeRig.dispose();
     this.materials.dispose();

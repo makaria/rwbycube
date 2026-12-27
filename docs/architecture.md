@@ -39,10 +39,10 @@
 
 ---
 
-## 4. Milestones
+## 4. Milestones (Completed)
 
-1. **Milestone 1** *(Current)*: Canonical cube engine (`src/engine/`), solver module (`src/engine/solver/`), standalone Three.js RWBY cube (`src/scene/`), and React HUD & Settings (`orbit` / `free-tumble`).
+1. **Milestone 1**: Canonical cube engine (`src/engine/`), Kociemba Two-Phase solver (`src/engine/solver/`), standalone Three.js RWBY cube (`src/scene/`), and React HUD & Settings (`orbit` / `free-tumble`, `studio` / `glossy` / `unlit`).
 2. **Milestone 2**: Pivot `Group` + `attach()` slice animations, move queue, keyboard controls, and camera-relative move mapping.
 3. **Milestone 3**: Raycaster `DRAG_PENDING → DRAG_SLICE` continuous 3D sticker drag controls with flick velocity and snap-back.
-4. **Milestone 4**: Speedrun WCA inspection/timer, timestamped replay scrubber, smart pause compression, and bit-packed URL sharing.
-5. **Milestone 5**: RWBY Chibi 3×3 sliced image textures, IndexedDB custom image storage, Web Audio SFX, and solve particles.
+4. **Milestone 4**: Speedrun WCA timer, persistent solver Web Worker, timestamped replay scrubber (`smart` / `exact` / `uniform`), `PB / Ao5 / Ao12` history, and bit-packed `?r=v1_...` URL sharing.
+5. **Milestone 5**: RWBY Chibi 3×3 sliced image textures, IndexedDB custom image storage, Theme Customizer, Web Audio SFX, and solve particle burst.

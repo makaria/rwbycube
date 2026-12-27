@@ -13,6 +13,7 @@ describe("viewerPrefsStore", () => {
       cameraMode: "free-tumble",
       lightingMode: "unlit",
       showFaceLabels: true,
+      soundEnabled: true,
     });
 
     const reloaded = createViewerPrefsStore(storage);
@@ -20,6 +21,7 @@ describe("viewerPrefsStore", () => {
       cameraMode: "free-tumble",
       lightingMode: "unlit",
       showFaceLabels: true,
+      soundEnabled: true,
     });
   });
 
@@ -39,6 +41,7 @@ describe("viewerPrefsStore", () => {
       cameraMode: "orbit",
       lightingMode: "glossy",
       showFaceLabels: false,
+      soundEnabled: false,
     });
   });
 });
