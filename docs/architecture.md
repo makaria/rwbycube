@@ -8,7 +8,7 @@
 
 | Layer | Location | Responsibility |
 | :--- | :--- | :--- |
-| **A — Canonical Cube Engine** | `src/engine/` | Pure TypeScript 3×3×3 state (`26` exterior cubies), single-source-of-truth `MOVE_SPECS`, integer `Mat3Int` rotations (zero float drift), scrambles, and `"color"` vs `"picture"` solved checks. Zero Three.js or React imports. |
+| **A — Canonical Cube Engine** | `src/engine/` | Pure TypeScript 3×3×3 state (`26` exterior cubies), single-source-of-truth `MOVE_SPECS`, immutable `RotationMatrix3` (zero float drift), scrambles, `"color"` vs `"picture"` solved checks, and `src/engine/solver/` (Kociemba Two-Phase best-move solver + optional human hint solver, runnable in a Web Worker). Zero Three.js or React imports. |
 | **B — 3D Timeline & Timing** | `src/engine/timeline.ts` | Records `scramble` + timestamped entries `{ move, atMs, gapMs, dragMs? }`. Supports WCA clock rules (starts on first move, stops on logical solve), 3 replay pacing modes (`smart`, `exact`, `uniform`), and future compact bit-packed URL sharing (`?r=v1_...`). |
 | **C — 3D Interaction & Animation** *(Milestones 2–3)* | `src/scene/` | Explicit state machine (`IDLE → DRAG_PENDING → DRAG_SLICE → ANIMATING_TURN`) so raycasted face drags, camera orbiting, and queued turns never collide. |
 | **D — Perspective View & Visuals** | `src/scene/CubeViewport.ts` | Standalone Three.js viewport isolated from React state. Renders rounded cubies + glossy stickers from `CubeState` + `CubeTheme`, handles `OrbitControls` (default) vs `ArcballControls` (`free-tumble`), responsive FOV framing, and WebGL lifecycle. |
@@ -41,7 +41,7 @@
 
 ## 4. Milestones
 
-1. **Milestone 1** *(Current)*: Canonical cube engine + timeline pacing + standalone Three.js RWBY cube + React HUD & Settings (`orbit` / `free-tumble`).
+1. **Milestone 1** *(Current)*: Canonical cube engine (`src/engine/`), solver module (`src/engine/solver/`), standalone Three.js RWBY cube (`src/scene/`), and React HUD & Settings (`orbit` / `free-tumble`).
 2. **Milestone 2**: Pivot `Group` + `attach()` slice animations, move queue, keyboard controls, and camera-relative move mapping.
 3. **Milestone 3**: Raycaster `DRAG_PENDING → DRAG_SLICE` continuous 3D sticker drag controls with flick velocity and snap-back.
 4. **Milestone 4**: Speedrun WCA inspection/timer, timestamped replay scrubber, smart pause compression, and bit-packed URL sharing.
