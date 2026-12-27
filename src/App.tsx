@@ -1,10 +1,17 @@
-import { useEffect, useState } from "react";
-import { CUBE_FACES, ThemeStore, type CubeTheme } from "./themes/index.ts";
+import { useEffect, useRef, useState } from "react";
+import { createSolvedCube } from "./engine/index.ts";
+import { CubeViewport } from "./scene/index.ts";
+import { ThemeStore, type CubeTheme } from "./themes/index.ts";
 
 const themeStore = new ThemeStore();
+const initialCubeState = createSolvedCube();
 
 export default function App() {
   const [activeTheme, setActiveTheme] = useState<CubeTheme>(() => themeStore.getActiveTheme());
+  const [showLabels, setShowLabels] = useState(true);
+  const [contextLost, setContextLost] = useState(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<CubeViewport | null>(null);
   const themes = themeStore.listThemes();
 
   useEffect(() => {
@@ -13,68 +20,98 @@ export default function App() {
     });
   }, []);
 
+  useEffect(() => {
+    const container = stageRef.current;
+    if (!container) return;
+
+    const viewport = new CubeViewport(container, {
+      theme: themeStore.getActiveTheme(),
+      state: initialCubeState,
+      showFaceLabels: showLabels,
+      onContextLost: () => setContextLost(true),
+      onContextRestored: () => setContextLost(false),
+    });
+    viewportRef.current = viewport;
+
+    return () => {
+      viewport.dispose();
+      viewportRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    viewportRef.current?.setTheme(activeTheme);
+  }, [activeTheme]);
+
+  useEffect(() => {
+    viewportRef.current?.setShowFaceLabels(showLabels);
+  }, [showLabels]);
+
   return (
     <div className="relative h-dvh w-screen overflow-hidden select-none">
+      <div
+        ref={stageRef}
+        className="h-full w-full touch-none"
+        aria-label="Interactive 3D RWBY magic cube"
+      />
+
       <header className="pointer-events-none fixed inset-x-0 top-0 z-10 flex items-center justify-between gap-3 p-4">
         <h1 className="pointer-events-auto text-base font-semibold tracking-tight sm:text-lg">
           RWBY Cube
         </h1>
 
-        <label className="pointer-events-auto flex items-center gap-2 rounded-lg border border-black/10 bg-white/75 px-3 py-1.5 text-sm shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-zinc-900/75">
-          <span className="text-xs font-medium opacity-75">Theme</span>
-          <select
-            aria-label="Cube theme"
-            className="bg-transparent font-medium outline-none"
-            value={activeTheme.id}
-            onChange={(e) => themeStore.setActiveTheme(e.target.value)}
+        <div className="pointer-events-auto flex items-center gap-2">
+          <label className="flex items-center gap-2 rounded-lg border border-black/10 bg-white/75 px-3 py-1.5 text-sm shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-zinc-900/75">
+            <span className="text-xs font-medium opacity-75">Theme</span>
+            <select
+              aria-label="Cube theme"
+              className="bg-transparent font-medium outline-none"
+              value={activeTheme.id}
+              onChange={(e) => themeStore.setActiveTheme(e.target.value)}
+            >
+              {themes.map((theme) => (
+                <option key={theme.id} value={theme.id} className="text-black dark:text-white">
+                  {theme.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            aria-pressed={showLabels}
+            onClick={() => setShowLabels((prev) => !prev)}
+            className="rounded-lg border border-black/10 bg-white/75 px-3 py-1.5 text-sm font-medium shadow-sm backdrop-blur-md transition hover:bg-white/95 active:scale-95 dark:border-white/15 dark:bg-zinc-900/75 dark:hover:bg-zinc-800/90"
           >
-            {themes.map((theme) => (
-              <option key={theme.id} value={theme.id} className="text-black dark:text-white">
-                {theme.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            {showLabels ? "Labels: On" : "Labels: Off"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => viewportRef.current?.resetCamera()}
+            className="rounded-lg border border-black/10 bg-white/75 px-3 py-1.5 text-sm font-medium shadow-sm backdrop-blur-md transition hover:bg-white/95 active:scale-95 dark:border-white/15 dark:bg-zinc-900/75 dark:hover:bg-zinc-800/90"
+          >
+            Reset View
+          </button>
+        </div>
       </header>
 
-      <main className="flex h-full w-full items-center justify-center p-4">
-        <section
-          aria-label="3D cube stage placeholder"
-          className="w-full max-w-md rounded-2xl border border-black/10 bg-white/75 p-5 shadow-lg backdrop-blur-md dark:border-white/15 dark:bg-zinc-900/75"
+      {contextLost ? (
+        <div
+          role="status"
+          className="pointer-events-none fixed inset-x-0 top-16 z-20 flex justify-center px-4"
         >
-          <p className="text-xs font-medium tracking-wide uppercase opacity-65">
-            Stage Placeholder — Three.js Canvas Next
+          <p className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium backdrop-blur-md">
+            WebGL context paused — waiting for browser recovery…
           </p>
-          <h2 className="mt-1 text-lg font-semibold">{activeTheme.name}</h2>
-          {activeTheme.description ? (
-            <p className="mt-1 text-sm opacity-75">{activeTheme.description}</p>
-          ) : null}
+        </div>
+      ) : null}
 
-          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {CUBE_FACES.map((faceKey) => {
-              const face = activeTheme.faces[faceKey];
-              return (
-                <div
-                  key={faceKey}
-                  className="flex items-center gap-2.5 rounded-xl border border-black/10 bg-black/[0.03] p-2.5 dark:border-white/10 dark:bg-white/[0.04]"
-                >
-                  <span
-                    className="h-7 w-7 shrink-0 rounded-md border border-black/15 shadow-inner dark:border-white/20"
-                    style={{ backgroundColor: face.color }}
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold">
-                      {faceKey} · {face.label}
-                    </div>
-                    <div className="truncate font-mono text-[11px] opacity-65">{face.color}</div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      </main>
+      <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex justify-center p-4">
+        <p className="rounded-full border border-black/10 bg-white/70 px-3.5 py-1 text-xs font-medium opacity-80 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-zinc-900/70">
+          Drag to orbit · Scroll or pinch to zoom · Double-click to reset
+        </p>
+      </footer>
     </div>
   );
 }

@@ -38,8 +38,8 @@
     "U": {
       "face": "U",
       "label": "Cinder Fall",
-      "color": "#FF4500",
-      "rgba": "rgba(255, 69, 0, 1)",
+      "color": "#FF7A00",
+      "rgba": "rgba(255, 122, 0, 1)",
       "accents": ["#FFBF00", "#2B2B2B"],
       "image": null
     },

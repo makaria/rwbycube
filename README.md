@@ -15,7 +15,7 @@ Color themes and custom face-setting utilities for a RWBY-inspired magic cube.
 | | `L` | Weiss Schnee | `#FFFFFF` | `rgba(255, 255, 255, 1)` |
 | Black vs Yellow | `F` | Blake Belladonna | `#111111` | `rgba(17, 17, 17, 1)` |
 | | `B` | Yang Xiao Long | `#FFCC00` | `rgba(255, 204, 0, 1)` |
-| Ember vs Emerald | `U` | Cinder Fall | `#FF4500` | `rgba(255, 69, 0, 1)` |
+| Ember vs Emerald | `U` | Cinder Fall | `#FF7A00` | `rgba(255, 122, 0, 1)` |
 | | `D` | Ozpin | `#1B4D3E` | `rgba(27, 77, 62, 1)` |
 
 An alternate preset (`rwby-salem`) swaps Ozpin for **Salem** (`#4B2C5E` / `rgba(75, 44, 94, 1)`).
