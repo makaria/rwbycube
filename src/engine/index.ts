@@ -49,3 +49,13 @@ export {
   type ReplayScaleOptions,
   type TimelineEntry,
 } from "./timeline.ts";
+
+export {
+  SOLVED_FACELETS,
+  cubeStateToFacelets,
+  getBestNextMove,
+  solveCube,
+  warmUpSolver,
+  type SolveOptions,
+  type SolveResult,
+} from "./solver/index.ts";
