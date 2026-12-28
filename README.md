@@ -19,6 +19,7 @@ pnpm build      # typecheck + production bundle into dist/
 - **Speedcubing & Replay**: Live WCA-style timer, TPS, unified IndexedDB `PB / Ao5 / Ao12` history (excluding Auto-Solve runs), timestamped move-lap replay (`Smart`, `Exact`, `Study` pacing), and compact `?r=v1_...` URL sharing.
 - **Kociemba + Supercube Solver**: Persistent Web Worker solver powering **Hint** and **Solve**, including 2,048-state center orientation alignment for Picture Mode and image themes.
 - **Custom Themes & RWBY Chibi 3×3 Picture Mode**: Built-in `RWBY (Cinder & Ozpin)`, `RWBY Chibi (3×3 Picture)` (transparent character portraits), and `Classic` presets, plus a dedicated Themes editor with live 3D preview, adjustable `Cell Gap` (`0%–100%`), per-theme `Face Labels` and `Auto-Align Centers on Solve`, IndexedDB image uploads, and JSON import/export.
+- **Installable Cross-Platform PWA**: Generated base-aware `manifest.webmanifest`, crisp PNG/SVG/maskable/Apple touch icons with `?v=<hash>` versioning, revisioned offline precache Service Worker (`dist/sw.js`), and persistent storage request.
 
 ## Deployment & Hooks
 

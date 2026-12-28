@@ -2,6 +2,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
+import { pwaManifestPlugin } from "./scripts/pwaManifestPlugin.mjs";
 
 function normalizeBasePath(raw?: string): string {
   const trimmed = raw?.trim().replace(/^\/+|\/+$/g, "");
@@ -10,9 +11,10 @@ function normalizeBasePath(raw?: string): string {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "BASE_PATH");
+  const base = normalizeBasePath(env.BASE_PATH);
   return {
-    base: normalizeBasePath(env.BASE_PATH),
-    plugins: [react(), tailwindcss()],
+    base,
+    plugins: [react(), tailwindcss(), pwaManifestPlugin(base)],
     build: {
       rollupOptions: {
         output: {
