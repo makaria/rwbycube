@@ -1,0 +1,9 @@
+#!/bin/sh
+# Block commits that fail typecheck or unit tests.
+# Installed via `pnpm install` (package.json prepare) or `git config core.hooksPath .githooks`.
+echo "pre-commit: running pnpm check (typecheck + tests)..."
+if ! pnpm check; then
+  echo "" >&2
+  echo "pre-commit: pnpm check failed. Fix the reported errors and re-stage before committing." >&2
+  exit 1
+fi

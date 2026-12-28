@@ -8,6 +8,7 @@ A 3D RWBY-inspired magic cube game built with **Three.js**, **React 19**, **Type
 pnpm dev        # start Vite dev server
 pnpm typecheck  # run tsc --noEmit
 pnpm test       # run Vitest unit tests
+pnpm check      # run typecheck + unit tests
 pnpm build      # typecheck + production bundle into dist/
 ```
 
@@ -18,6 +19,12 @@ pnpm build      # typecheck + production bundle into dist/
 - **Speedcubing & Replay**: Live WCA-style timer, TPS, unified IndexedDB `PB / Ao5 / Ao12` history (excluding Auto-Solve runs), timestamped move-lap replay (`Smart`, `Exact`, `Study` pacing), and compact `?r=v1_...` URL sharing.
 - **Kociemba + Supercube Solver**: Persistent Web Worker solver powering **Hint** and **Solve**, including 2,048-state center orientation alignment for Picture Mode and image themes.
 - **Custom Themes & RWBY Chibi 3×3 Picture Mode**: Built-in `RWBY (Cinder & Ozpin)`, `RWBY Chibi (3×3 Picture)` (transparent character portraits), and `Classic` presets, plus a dedicated Themes editor with live 3D preview, adjustable `Cell Gap` (`0%–100%`), per-theme `Face Labels` and `Auto-Align Centers on Solve`, IndexedDB image uploads, and JSON import/export.
+
+## Deployment & Hooks
+
+- **GitHub Pages Deploy**: Pushes to `main`/`master` (or manual dispatch) deploy `dist/` via `.github/workflows/deploy.yml`, with `BASE_PATH` controlling the subpath (e.g. `BASE_PATH=/rwbycube/`).
+- **CI**: Pull requests targeting `main`/`master` run `pnpm typecheck`, `pnpm test`, and `pnpm build` via `.github/workflows/ci.yml`.
+- **Pre-commit Hook**: `pnpm install` runs `prepare` to set `git config core.hooksPath .githooks`, blocking commits when `pnpm check` fails.
 
 ## Documentation
 
