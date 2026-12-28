@@ -53,8 +53,9 @@ Comprehensive reference for building a smooth, leak-free, 60fps Three.js game (t
   - `renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))` — 3× phones render 9× pixels with negligible visual gain.
 - **Use `ResizeObserver` + `setSize(w, h, false)`**:
   - When CSS already sizes the canvas (`width: 100%; height: 100%`), pass `updateStyle = false` so Three.js only resizes the WebGL drawing buffer and avoids CSS resize loops.
-- **Frame against `min(vFOV, hFOV)`**:
-  - `PerspectiveCamera.fov` locks *vertical* FOV, which clips wide objects on tall portrait phones (`375×812`). Compute camera distance from `Math.min(vFov, hFov) / 2` against the object’s bounding sphere radius.
+- **Frame against `min(vFOV, hFOV)` and preserve zoom across resizes**:
+  - `PerspectiveCamera.fov` locks *vertical* FOV, which clips wide objects on tall portrait phones (`375×812`). Compute camera distance from `Math.min(vFov, hFov) / 2` against the object’s bounding sphere radius (`computeIdealCameraDistance`).
+  - On `ResizeObserver`, `orientationchange`, or `visualViewport.resize` (including toggling the desktop sidebar), scale camera distance proportionally via `computeRescaledCameraDistance` and `cameraController.syncAfterResize()` so the player's relative zoom stays consistent.
 - **Handle WebGL context loss**:
   - Listen for `webglcontextlost` (`event.preventDefault()`, pause `rAF`, show status) and `webglcontextrestored` (rebuild/re-render). Because canonical state lives in `src/engine/`, zero game progress is lost.
 - **Mobile touch hygiene**:
@@ -97,9 +98,11 @@ Comprehensive reference for building a smooth, leak-free, 60fps Three.js game (t
   - Keep 26 separate cubie `THREE.Group`s here so `pivot.attach(cubieGroup)` works cleanly; ~81 meshes is tiny for WebGL.
 - **Prevent Z-fighting**:
   - Never place coplanar stickers at the exact same depth as the cubie face (`0.475`). Offset stickers slightly outward (`+0.003` → `0.478`) and keep `camera.near` reasonable (`0.1`, never `0.0001`).
+- **Use a spherical inner core**: Replace any interior box core with `SphereGeometry(1.38, 32, 24)` so outer corners of rotating slices never clip through the inner core during turns.
+- **Dynamic cell gap (`setStickerGap()`)**: Compute cubie size, bevel radius, and sticker size from `computeCubeGapMetrics(gap)` (`0` = `0.992` seamless stickers, `1` = `0.78` standard speedcube stickers) and dispose old shared geometries before swapping.
 - **Normalize `ShapeGeometry` UVs to `[0, 1]`**:
   - `ShapeGeometry` defaults UVs to raw shape coordinates (`[-half, +half]`). Remap them to `(x + half) / size` so `CanvasTexture` labels and images align 1:1.
-  - For 3×3 sliced **RWBY Chibi** faces later, compute per-tile UV `(offset, repeat)` (`repeat = 1/3`) instead of generating 9 separate cropped images.
+  - For 3×3 sliced **RWBY Chibi** and custom image faces, compute per-tile UV `(offset, repeat)` (`repeat = 1/3`) for `full-face` layout or full `[0, 1]` for `per-sticker` layout instead of generating 9 separate cropped images.
 
 ---
 
@@ -128,13 +131,14 @@ Comprehensive reference for building a smooth, leak-free, 60fps Three.js game (t
   - Skip rebuilding/disposing a face’s texture when `${color}|${imageSrc}|${label}` hasn’t changed.
   - Increment a `themeGeneration` counter so if an async `TextureLoader` callback finishes after a newer theme was selected, the stale texture is immediately `.dispose()`d instead of leaking.
 - **Clamp anisotropy**: Set `texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy())` for crisp angled stickers without exceeding GPU limits.
-- **Custom user images**: Revoke temporary `URL.createObjectURL()` handles after texture upload, and store large user-uploaded Chibi PNGs in `IndexedDB` rather than `localStorage`.
+- **Composite transparent images over theme colors**: Draw loaded PNG/WebP images onto an offscreen canvas filled with `faceTheme.color` using aspect-preserving `computeContainDrawRect()`, and render face labels as high-contrast pill overlays when an image is present so labels stay readable.
+- **Custom user images**: Resize uploaded images, store them in `IndexedDB` (`imageStore.ts`) rather than `localStorage`, and revoke temporary handles cleanly.
 - **Audit with `renderer.info`**: Check `renderer.info.memory.textures`, `renderer.info.memory.geometries`, and `renderer.info.render.calls` during development to confirm zero leaks across theme switches.
 
 ---
 
 ## 10. Testing & Debugging Three.js
 
-- **Unit-test 3D math in pure Node/Vitest**: `THREE.Vector3`, `THREE.Quaternion`, `THREE.Matrix4`, and `THREE.PerspectiveCamera` run without WebGL—verify engine-to-Three.js rotation parity (`mathBridge.test.ts`), camera-basis mapping, and raycast drag math deterministically in milliseconds.
+- **Unit-test 3D math in pure Node/Vitest**: `THREE.Vector3`, `THREE.Quaternion`, `THREE.Matrix4`, and `THREE.PerspectiveCamera` run without WebGL—verify engine-to-Three.js rotation parity (`mathBridge.test.ts`), camera-basis mapping (`viewBasis.test.ts`), raycast drag math (`dragMath.test.ts`), slice/center animation (`sliceAnimator.test.ts`), geometry/material helpers (`cubeGeometry.test.ts`, `cubeMaterials.test.ts`), and responsive framing (`CubeViewport.framing.test.ts`) deterministically in milliseconds.
 - **Visual debug helpers**: Temporarily add `THREE.AxesHelper` or `THREE.GridHelper` when debugging rotation signs or raycast normals.
-- **Browser E2E (later)**: Use Playwright to verify WebGL canvas rendering (non-zero pixels, zero console/WebGL errors) and responsive layout at `375×812` (mobile) and `768×1024` (iPad).
+- **Browser verification**: Use `agent-browser` (or Playwright) to verify WebGL canvas rendering and responsive layout at desktop (`1280×800`) and mobile (`375×812`) viewports.

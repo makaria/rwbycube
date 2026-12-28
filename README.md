@@ -14,10 +14,10 @@ pnpm build      # typecheck + production bundle into dist/
 ## Features
 
 - **Interactive 3D Controls**: Drag any face directly in 3D space (raycasting + screen-space tangent projection) or use camera-relative keyboard moves (`U D L R F B`, `Shift` for `'`, `Ctrl/Cmd+Z` undo).
-- **Camera & Lighting Settings**: Standard `OrbitControls` or opt-in `Free-Tumble` (`ArcballControls`), plus `Studio`, `Glossy`, and `Off (Unlit)` lighting modes and toggleable face labels.
-- **Speedcubing & Replay**: Live WCA-style timer, TPS, `PB / Ao5 / Ao12` history, timestamped move-lap replay (`Smart`, `Exact`, `Study` pacing), and compact `?r=v1_...` URL sharing.
-- **Kociemba Two-Phase Solver**: Persistent Web Worker solver powering **Hint** and **Solve**.
-- **Custom Themes & RWBY Chibi 3×3 Picture Mode**: Built-in `RWBY`, `Salem`, `RWBY Chibi (3×3 Picture)`, and `Classic` presets, plus a live Theme Customizer with hex pickers, IndexedDB-backed image uploads, and JSON import/export.
+- **Camera, Lighting & Layout**: Standard `OrbitControls` or opt-in `Free-Tumble` (`ArcballControls`), `Studio` / `Glossy` / `Off (Unlit)` lighting, toggleable Action Bar / Replay Bar / Control Tips, and responsive desktop sidebar / mobile bottom-sheet panels.
+- **Speedcubing & Replay**: Live WCA-style timer, TPS, unified IndexedDB `PB / Ao5 / Ao12` history (excluding Auto-Solve runs), timestamped move-lap replay (`Smart`, `Exact`, `Study` pacing), and compact `?r=v1_...` URL sharing.
+- **Kociemba + Supercube Solver**: Persistent Web Worker solver powering **Hint** and **Solve**, including 2,048-state center orientation alignment for Picture Mode and image themes.
+- **Custom Themes & RWBY Chibi 3×3 Picture Mode**: Built-in `RWBY (Cinder & Ozpin)`, `RWBY Chibi (3×3 Picture)` (transparent character portraits), and `Classic` presets, plus a dedicated Themes editor with live 3D preview, adjustable `Cell Gap` (`0%–100%`), per-theme `Face Labels` and `Auto-Align Centers on Solve`, IndexedDB image uploads, and JSON import/export.
 
 ## Documentation
 

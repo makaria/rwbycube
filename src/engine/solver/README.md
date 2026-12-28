@@ -8,8 +8,13 @@ Self-contained **Kociemba Two-Phase** 3×3×3 solver in pure TypeScript (zero ex
 | :--- | :--- |
 | `facelets.ts` | Converts `CubeState` → 54-char `U R F D L B` facelet string (`cubeStateToFacelets`). |
 | `kociemba.ts` | `CubieCube` coordinates, precomputed move/pruning tables, and Two-Phase IDA\* search. |
+| `supercube.ts` | Picture-mode center-orientation solver (2,048-state Dijkstra + `simplifyMoves`). |
+| `solver.worker.ts` | Persistent Web Worker running `warmUpKociemba()` and `solveCubieState()`. |
+| `solverClient.ts` | Worker lifecycle client with `requestId` stale-reply guard, sync fallback, and `appendSupercubeCenterMoves`. |
 | `index.ts` | Public API: `solveCube()`, `getBestNextMove()`, `warmUpSolver()`. |
 | `solver.test.ts` | Vitest suite verifying solved states, single moves, 20-move scrambles, and `M/E/S` normalization. |
+| `solverClient.test.ts` | Vitest suite verifying Worker request/cancellation/fallback behavior. |
+| `supercube.test.ts` | Vitest suite verifying Picture-mode center alignment, bounded move counts, and `simplifyMoves`. |
 
 ---
 
@@ -78,7 +83,17 @@ A 3×3×3 cube has $4.3 \times 10^{19}$ reachable states—far too many to searc
 
 ---
 
-## Benchmarks & Web Worker Plan
+## Supercube (Picture Mode) Center Solver (`supercube.ts`)
+
+When solving in `"picture"` mode (or auto-solving a theme with images), the 6 center cubies must also end upright, expanding the state space by $2048\times$ ($4^6 / 2$ reachable center orientations):
+
+- **96 engine-verified center-only macros**: 45 eight-move 2-center commutators (`[A B A', X]`), 45 ten-move 4-center commutators (`[A B A', X Y]`), and 6 twelve-move single-face $180^\circ$ macros, all verified directly via `applyMoves(createSolvedCube(), seq)`.
+- **Bucketed Dijkstra lookup**: Lazily builds a 4,096-entry shortest-path table (~20 ms once) covering all 2,048 reachable center twist states (**avg 21.8** center moves, **max 38**).
+- **`simplifyMoves()`**: Combines/cancels adjacent same-axis moves (`U/D/E`, `R/L/M`, `F/B/S`) at macro and Kociemba-to-center boundaries.
+
+---
+
+## Benchmarks & Web Worker Architecture
 
 Measured on desktop (Node v25, 20 random 20-move scrambles):
 
@@ -88,8 +103,8 @@ Measured on desktop (Node v25, 20 random 20-move scrambles):
 | Warm solve (median / p95) | **~31 ms / ~48 ms** | ~2–3 frames blocked (includes 25ms refinement) |
 | Solution length | **20.6 avg moves** (max 22) | — |
 
-Because cold table init exceeds the 16.6ms frame budget, Hint / Auto-Solve UI integration should run in **one persistent Web Worker** (borrowing `../Aha`'s runner pattern):
-- **Persistent worker**: keep the Worker alive for the session so Kociemba pruning tables stay cached in RAM across hints.
-- **Injectable `WorkerLike` interface**: makes request/abort/fallback logic unit-testable in Vitest without a browser.
+Because cold table init exceeds the 16.6ms frame budget, Hint / Auto-Solve runs in **one persistent Web Worker** (`solver.worker.ts` managed by `SolverClient` in `solverClient.ts`):
+- **Persistent worker**: keeps one Worker alive for the session so Kociemba pruning tables stay cached in RAM across hints.
+- **Injectable `WorkerLike` interface**: makes request/abort/fallback logic unit-testable in Vitest (`solverClient.test.ts`) without a browser.
 - **`requestId` stale-reply guard**: ignores outdated solves if the player turns the cube while a hint is computing.
-- **Graceful sync fallback & delayed spinner**: falls back to main-thread `solveCube()` if `Worker` is unavailable, and delays any "Thinking…" indicator by `~100ms` so fast warm hints never flicker.
+- **Consistent Picture Mode & fallback**: `solver.worker.ts` runs `appendSupercubeCenterMoves()` off the main thread when `solveCheckMode === "picture"` (and the lazy fallback dynamically imports `./index.ts` only if Workers are unavailable), while the UI delays any `"Thinking…"` indicator by `100ms` so fast warm hints never flicker.
