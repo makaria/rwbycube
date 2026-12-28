@@ -1,7 +1,95 @@
 import * as THREE from "three";
 import { loadFaceImage } from "../../libs/imageStore.ts";
 import { CUBE_FACES, type CubeFace, type CubeTheme, type FaceImageLayout } from "../../themes/index.ts";
-import type { LightingMode } from "../lighting/studioLighting.ts";
+import type { LightingMode } from "../studioLighting.ts";
+
+/**
+ * Computes aspect-preserving `contain` draw coordinates inside a square canvas
+ * so non-square uploads center over the face background color without stretching.
+ */
+export function computeContainDrawRect(
+  imgWidth: number,
+  imgHeight: number,
+  canvasSize: number,
+): { dx: number; dy: number; drawW: number; drawH: number } {
+  if (imgWidth <= 0 || imgHeight <= 0 || canvasSize <= 0) {
+    return { dx: 0, dy: 0, drawW: canvasSize, drawH: canvasSize };
+  }
+  const scale = Math.min(canvasSize / imgWidth, canvasSize / imgHeight);
+  const drawW = Math.round(imgWidth * scale);
+  const drawH = Math.round(imgHeight * scale);
+  const dx = Math.round((canvasSize - drawW) / 2);
+  const dy = Math.round((canvasSize - drawH) / 2);
+  return { dx, dy, drawW, drawH };
+}
+
+type DrawableImage = CanvasImageSource & {
+  naturalWidth?: number;
+  naturalHeight?: number;
+  width?: number;
+  height?: number;
+};
+
+function drawLabelBadge(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  face: CubeFace,
+  label: string,
+): void {
+  const shortName = label.split(" ")[0] ?? label;
+  const text = `${face} · ${shortName}`;
+  const fontSize = Math.round(size * 0.068);
+  ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+  const metrics = ctx.measureText(text);
+  const padX = Math.round(size * 0.045);
+  const boxW = Math.min(size * 0.84, Math.ceil(metrics.width) + padX * 2);
+  const boxH = Math.round(fontSize * 1.65);
+  const x = Math.round((size - boxW) / 2);
+  const y = Math.round(size * 0.84 - boxH / 2);
+  const r = Math.round(boxH / 2);
+
+  ctx.fillStyle = "rgba(15, 17, 23, 0.76)";
+  ctx.beginPath();
+  ctx.roundRect(x, y, boxW, boxH, r);
+  ctx.fill();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, size / 2, y + boxH / 2 + 1, boxW - padX);
+}
+
+function compositeImageOverColor(
+  image: DrawableImage | null | undefined,
+  bgHex: string,
+  anisotropy: number,
+  labelOverlay?: { face: CubeFace; label: string },
+): THREE.CanvasTexture | null {
+  if (typeof document === "undefined" || !image) return null;
+  const imgW = image.naturalWidth || image.width || 512;
+  const imgH = image.naturalHeight || image.height || 512;
+  const size = Math.min(1024, Math.max(512, imgW, imgH));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, size, size);
+  const { dx, dy, drawW, drawH } = computeContainDrawRect(imgW, imgH, size);
+  ctx.drawImage(image, dx, dy, drawW, drawH);
+
+  if (labelOverlay) {
+    drawLabelBadge(ctx, size, labelOverlay.face, labelOverlay.label);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  return texture;
+}
 
 function createFaceLabelTexture(
   face: CubeFace,
@@ -55,24 +143,19 @@ export class CubeMaterialBank {
   private readonly loadedTextures = new Map<CubeFace, THREE.Texture>();
   private readonly faceSignature = new Map<CubeFace, string>();
   private readonly faceLayouts = new Map<CubeFace, FaceImageLayout | null>();
+  private readonly faceGeneration = new Map<CubeFace, number>();
   private readonly loader = new THREE.TextureLoader();
   private readonly maxAnisotropy: number;
 
-  private currentTheme: CubeTheme;
-  private showFaceLabels: boolean;
   private lightingMode: LightingMode;
-  private themeGeneration = 0;
 
   constructor(
     initialTheme: CubeTheme,
     options?: {
-      showFaceLabels?: boolean;
       maxAnisotropy?: number;
       lightingMode?: LightingMode;
     },
   ) {
-    this.currentTheme = initialTheme;
-    this.showFaceLabels = options?.showFaceLabels ?? false;
     this.maxAnisotropy = Math.max(1, options?.maxAnisotropy ?? 1);
     this.lightingMode = options?.lightingMode ?? "studio";
 
@@ -177,34 +260,49 @@ export class CubeMaterialBank {
     this.syncPbrFinish();
   }
 
-  setShowFaceLabels(enabled: boolean, onTextureReady?: () => void): void {
-    if (enabled === this.showFaceLabels) return;
-    this.showFaceLabels = enabled;
-    this.applyTheme(this.currentTheme, onTextureReady);
-  }
-
   private loadTextureUrl(
     face: CubeFace,
     url: string,
+    bgHex: string,
     generation: number,
     onTextureReady?: () => void,
+    labelOverlay?: { face: CubeFace; label: string },
   ): void {
-    this.loader.load(url, (texture) => {
-      if (generation !== this.themeGeneration) {
-        texture.dispose();
+    this.loader.load(url, (loadedTex) => {
+      if (generation !== this.faceGeneration.get(face)) {
+        loadedTex.dispose();
         return;
       }
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = this.maxAnisotropy;
-      this.setFaceAppearance(face, 0xffffff, texture);
-      this.loadedTextures.set(face, texture);
+
+      const composited = compositeImageOverColor(
+        loadedTex.image as DrawableImage | undefined,
+        bgHex,
+        this.maxAnisotropy,
+        labelOverlay,
+      );
+
+      let finalTex: THREE.Texture;
+      if (composited) {
+        loadedTex.dispose();
+        finalTex = composited;
+      } else {
+        loadedTex.colorSpace = THREE.SRGBColorSpace;
+        loadedTex.anisotropy = this.maxAnisotropy;
+        finalTex = loadedTex;
+      }
+
+      const prevTex = this.loadedTextures.get(face);
+      if (prevTex && prevTex !== finalTex) {
+        prevTex.dispose();
+      }
+      this.setFaceAppearance(face, 0xffffff, finalTex);
+      this.loadedTextures.set(face, finalTex);
       onTextureReady?.();
     });
   }
 
   applyTheme(theme: CubeTheme, onTextureReady?: () => void): void {
-    this.currentTheme = theme;
-    const generation = ++this.themeGeneration;
+    const showLabels = Boolean(theme.showFaceLabels);
 
     for (const face of CUBE_FACES) {
       const faceTheme = theme.faces[face];
@@ -214,11 +312,13 @@ export class CubeMaterialBank {
         : null;
       this.faceLayouts.set(face, layout);
 
-      const signature = `${faceTheme.color}|${imageSrc}|${layout ?? ""}|${this.showFaceLabels ? faceTheme.label : ""}`;
+      const signature = `${faceTheme.color}|${imageSrc}|${layout ?? ""}|${showLabels ? faceTheme.label : ""}`;
       if (this.faceSignature.get(face) === signature) {
         continue;
       }
       this.faceSignature.set(face, signature);
+      const generation = (this.faceGeneration.get(face) ?? 0) + 1;
+      this.faceGeneration.set(face, generation);
 
       const previousTex = this.loadedTextures.get(face);
       if (previousTex) {
@@ -229,16 +329,17 @@ export class CubeMaterialBank {
 
       if (imageSrc) {
         this.setFaceAppearance(face, faceTheme.color, null);
+        const overlay = showLabels ? { face, label: faceTheme.label } : undefined;
         if (imageSrc.startsWith("idb:")) {
           const idbKey = imageSrc.slice(4);
           void loadFaceImage(idbKey).then((dataUrl) => {
-            if (!dataUrl || generation !== this.themeGeneration) return;
-            this.loadTextureUrl(face, dataUrl, generation, onTextureReady);
+            if (!dataUrl || generation !== this.faceGeneration.get(face)) return;
+            this.loadTextureUrl(face, dataUrl, faceTheme.color, generation, onTextureReady, overlay);
           });
         } else {
-          this.loadTextureUrl(face, imageSrc, generation, onTextureReady);
+          this.loadTextureUrl(face, imageSrc, faceTheme.color, generation, onTextureReady, overlay);
         }
-      } else if (this.showFaceLabels) {
+      } else if (showLabels) {
         const labelTex = createFaceLabelTexture(
           face,
           faceTheme.label,
@@ -258,7 +359,7 @@ export class CubeMaterialBank {
   }
 
   dispose(): void {
-    this.themeGeneration += 1;
+    this.faceGeneration.clear();
     this.faceSignature.clear();
     this.faceLayouts.clear();
     for (const tex of this.loadedTextures.values()) {

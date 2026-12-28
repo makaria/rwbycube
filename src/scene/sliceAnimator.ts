@@ -1,24 +1,33 @@
 import * as THREE from "three";
 import {
   MOVE_SPECS,
+  RotationMatrix3,
   applyMove,
   type Axis,
   type CubeState,
   type LayerCoord,
   type Move,
-} from "../../engine/index.ts";
-import type { CubeMeshRig } from "../cube/cubeGeometry.ts";
-import { moveSpecToAxisAngle, rotationMatrixToQuaternion } from "../math/mathBridge.ts";
+} from "../engine/index.ts";
+import type { CubeMeshRig } from "./cube/cubeGeometry.ts";
+import { moveSpecToAxisAngle, rotationMatrixToQuaternion } from "./mathBridge.ts";
+
+export type MoveIntent = "user" | "silent" | "autosolve";
 
 export interface CommitMeta {
   readonly source: "drag" | "key" | "program";
+  readonly intent: MoveIntent;
   readonly dragMs?: number;
+  readonly batchRemaining?: number;
+  readonly batchTotal?: number;
 }
 
 interface QueuedTurn {
   move: Move;
   durationSec?: number;
   source: "key" | "program";
+  intent: MoveIntent;
+  batchRemaining?: number;
+  batchTotal?: number;
 }
 
 interface ActiveTurn {
@@ -39,6 +48,22 @@ interface ActiveDrag {
   attachedCubies: THREE.Group[];
 }
 
+interface CenterAlignEntry {
+  cubieId: string;
+  group: THREE.Group;
+  startQuat: THREE.Quaternion;
+  targetQuat: THREE.Quaternion;
+  basePos: THREE.Vector3;
+  normal: THREE.Vector3;
+}
+
+interface CenterAlignTween {
+  entries: CenterAlignEntry[];
+  refOrient: RotationMatrix3;
+  elapsed: number;
+  duration: number;
+}
+
 const AXIS_INDEX = { x: 0, y: 1, z: 2 } as const;
 
 function prefersReducedMotion(): boolean {
@@ -56,11 +81,13 @@ export class SliceAnimator {
   private readonly cubeRig: CubeMeshRig;
   private readonly pivot = new THREE.Group();
   private readonly axisVec = new THREE.Vector3();
+  private readonly slerpQuat = new THREE.Quaternion();
   private readonly onCommit?: (nextState: CubeState, move: Move, meta: CommitMeta) => void;
 
   private readonly queue: QueuedTurn[] = [];
   private active: ActiveTurn | null = null;
   private drag: ActiveDrag | null = null;
+  private centerAlign: CenterAlignTween | null = null;
   private state: CubeState;
 
   constructor(
@@ -80,7 +107,7 @@ export class SliceAnimator {
       const group = this.cubeRig.cubieGroups.get(cubie.id);
       if (!group) continue;
       group.position.set(cubie.pos[0], cubie.pos[1], cubie.pos[2]);
-      group.quaternion.copy(rotationMatrixToQuaternion(cubie.orientation));
+      rotationMatrixToQuaternion(cubie.orientation, group.quaternion);
     }
   }
 
@@ -116,6 +143,10 @@ export class SliceAnimator {
       this.detachCubies(this.drag.attachedCubies);
       this.drag = null;
     }
+    if (this.centerAlign) {
+      this.centerAlign = null;
+      this.snapMeshesToState(this.state);
+    }
   }
 
   private startNextTurn(): boolean {
@@ -130,7 +161,12 @@ export class SliceAnimator {
       : (next.durationSec ??
         (this.queue.length >= 2 ? 0.08 : spec.quarterTurns === 2 ? 0.21 : 0.16));
 
-    const meta: CommitMeta = { source: next.source };
+    const meta: CommitMeta = {
+      source: next.source,
+      intent: next.intent,
+      ...(next.batchRemaining !== undefined ? { batchRemaining: next.batchRemaining } : {}),
+      ...(next.batchTotal !== undefined ? { batchTotal: next.batchTotal } : {}),
+    };
     if (duration <= 0) {
       this.state = applyMove(this.state, next.move);
       this.snapMeshesToState(this.state);
@@ -157,7 +193,71 @@ export class SliceAnimator {
   }
 
   isAnimating(): boolean {
-    return this.active !== null || this.queue.length > 0 || this.drag !== null;
+    return (
+      this.active !== null ||
+      this.queue.length > 0 ||
+      this.drag !== null ||
+      this.centerAlign !== null
+    );
+  }
+
+  /**
+   * Smoothly rotates any non-upright center cubies to match the solved corner reference frame
+   * without triggering `onCommit` (preserving move count, TPS, and solve history).
+   */
+  alignCentersSmoothly(durationSec = 0.36): boolean {
+    if (this.active !== null || this.queue.length > 0 || this.drag !== null || this.centerAlign) {
+      return false;
+    }
+
+    const refCorner = this.state.cubies.find(
+      (c) => Math.abs(c.home[0]) + Math.abs(c.home[1]) + Math.abs(c.home[2]) === 3,
+    );
+    const refOrient = refCorner?.orientation ?? RotationMatrix3.IDENTITY;
+    const targetQuat = rotationMatrixToQuaternion(refOrient);
+
+    const entries: CenterAlignEntry[] = [];
+    for (const cubie of this.state.cubies) {
+      const isCenter =
+        Math.abs(cubie.home[0]) + Math.abs(cubie.home[1]) + Math.abs(cubie.home[2]) === 1;
+      if (!isCenter || cubie.orientation.equals(refOrient)) continue;
+      const group = this.cubeRig.cubieGroups.get(cubie.id);
+      if (!group) continue;
+      entries.push({
+        cubieId: cubie.id,
+        group,
+        startQuat: rotationMatrixToQuaternion(cubie.orientation),
+        targetQuat: targetQuat.clone(),
+        basePos: new THREE.Vector3(cubie.pos[0], cubie.pos[1], cubie.pos[2]),
+        normal: new THREE.Vector3(cubie.pos[0], cubie.pos[1], cubie.pos[2]),
+      });
+    }
+
+    if (entries.length === 0) return false;
+
+    if (prefersReducedMotion() || durationSec <= 0) {
+      this.commitAlignedCenters(refOrient);
+      return true;
+    }
+
+    this.centerAlign = {
+      entries,
+      refOrient,
+      elapsed: 0,
+      duration: durationSec,
+    };
+    return true;
+  }
+
+  private commitAlignedCenters(refOrient: RotationMatrix3): void {
+    this.state = {
+      cubies: this.state.cubies.map((cubie) => {
+        const isCenter =
+          Math.abs(cubie.home[0]) + Math.abs(cubie.home[1]) + Math.abs(cubie.home[2]) === 1;
+        return isCenter ? { ...cubie, orientation: refOrient } : cubie;
+      }),
+    };
+    this.snapMeshesToState(this.state);
   }
 
   beginDrag(axis: Axis, layer: LayerCoord): boolean {
@@ -186,7 +286,7 @@ export class SliceAnimator {
     this.drag = null;
 
     const targetAngle = targetQuarterTurns * (Math.PI / 2);
-    const meta: CommitMeta = { source: "drag", dragMs };
+    const meta: CommitMeta = { source: "drag", intent: "user", dragMs };
 
     if (prefersReducedMotion()) {
       this.detachCubies(attachedCubies);
@@ -218,15 +318,46 @@ export class SliceAnimator {
     };
   }
 
-  enqueueMove(move: Move, durationSec?: number, source: "key" | "program" = "key"): void {
+  enqueueMove(
+    move: Move,
+    durationSec?: number,
+    options?: { source?: "key" | "program"; intent?: MoveIntent },
+  ): void {
     if (this.drag) return;
-    this.queue.push({ move, durationSec, source });
+    if (this.centerAlign) {
+      this.centerAlign = null;
+      this.snapMeshesToState(this.state);
+    }
+    this.queue.push({
+      move,
+      durationSec,
+      source: options?.source ?? "key",
+      intent: options?.intent ?? "user",
+    });
   }
 
-  enqueueMoves(moves: readonly Move[], durationSec?: number, source: "key" | "program" = "program"): void {
-    if (this.drag) return;
-    for (const move of moves) {
-      this.queue.push({ move, durationSec, source });
+  enqueueMoves(
+    moves: readonly Move[],
+    durationSec?: number,
+    options?: { source?: "key" | "program"; intent?: MoveIntent },
+  ): void {
+    if (this.drag || moves.length === 0) return;
+    if (this.centerAlign) {
+      this.centerAlign = null;
+      this.snapMeshesToState(this.state);
+    }
+    const source = options?.source ?? "program";
+    const intent = options?.intent ?? "user";
+    const batchTotal = moves.length;
+    for (let i = 0; i < batchTotal; i++) {
+      this.queue.push({
+        move: moves[i],
+        durationSec,
+        source,
+        intent,
+        batchTotal,
+        batchRemaining: batchTotal - 1 - i,
+      });
     }
   }
 
@@ -243,6 +374,25 @@ export class SliceAnimator {
    */
   update(dt: number): boolean {
     if (this.drag) return false;
+    if (this.centerAlign) {
+      this.centerAlign.elapsed += dt;
+      const t = Math.min(1, this.centerAlign.elapsed / this.centerAlign.duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const lift = 0.08 * Math.sin(Math.PI * t);
+
+      for (const entry of this.centerAlign.entries) {
+        this.slerpQuat.copy(entry.startQuat).slerp(entry.targetQuat, eased);
+        entry.group.quaternion.copy(this.slerpQuat);
+        entry.group.position.copy(entry.basePos).addScaledVector(entry.normal, lift);
+      }
+
+      if (t >= 1) {
+        const refOrient = this.centerAlign.refOrient;
+        this.centerAlign = null;
+        this.commitAlignedCenters(refOrient);
+      }
+      return true;
+    }
     if (!this.active && !this.startNextTurn()) {
       return false;
     }

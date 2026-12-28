@@ -1,19 +1,25 @@
 import * as THREE from "three";
-import type { MoveSpec, RotationMatrix3 } from "../../engine/index.ts";
+import type { MoveSpec, RotationMatrix3 } from "../engine/index.ts";
+
+const _mat4 = new THREE.Matrix4();
 
 /**
  * Converts an exact integer `RotationMatrix3` from Layer A into a `THREE.Quaternion`
  * so 3D meshes sync directly to canonical cube state with zero drift.
+ * Pass `out` to avoid allocating a new `Quaternion` in per-turn hot paths.
  */
-export function rotationMatrixToQuaternion(matrix: RotationMatrix3): THREE.Quaternion {
+export function rotationMatrixToQuaternion(
+  matrix: RotationMatrix3,
+  out: THREE.Quaternion = new THREE.Quaternion(),
+): THREE.Quaternion {
   const m = matrix.toTuple();
-  const mat4 = new THREE.Matrix4().set(
+  _mat4.set(
     m[0], m[1], m[2], 0,
     m[3], m[4], m[5], 0,
     m[6], m[7], m[8], 0,
     0, 0, 0, 1,
   );
-  return new THREE.Quaternion().setFromRotationMatrix(mat4);
+  return out.setFromRotationMatrix(_mat4);
 }
 
 /**

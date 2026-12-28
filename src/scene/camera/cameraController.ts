@@ -1,15 +1,28 @@
 import * as THREE from "three";
-import { ArcballControls } from "three/addons/controls/ArcballControls.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 export type CameraMode = "orbit" | "free-tumble";
+
+type ArcballModule = typeof import("three/addons/controls/ArcballControls.js");
+type ArcballCtor = ArcballModule["ArcballControls"];
+
+interface CameraControlsLike {
+  enabled: boolean;
+  minDistance: number;
+  maxDistance: number;
+  update(): void;
+  dispose(): void;
+  addEventListener(type: "start" | "change", listener: () => void): void;
+  removeEventListener(type: "start" | "change", listener: () => void): void;
+  setCamera?(camera: THREE.Camera): void;
+}
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0);
 const ORIGIN = new THREE.Vector3(0, 0, 0);
 
 /**
  * Manages switching between standard `OrbitControls` (default, keeps +Y upright)
- * and `ArcballControls` (`free-tumble`, removes pole lock).
+ * and lazily loaded `ArcballControls` (`free-tumble`, removes pole lock).
  */
 export class CubeCameraController {
   private readonly camera: THREE.PerspectiveCamera;
@@ -19,9 +32,12 @@ export class CubeCameraController {
   private readonly onChange: () => void;
 
   private mode: CameraMode;
-  private controls: OrbitControls | ArcballControls;
+  private controls: CameraControlsLike;
+  private arcballCtor: ArcballCtor | null = null;
+  private modeGeneration = 0;
   private minDistance = 3;
   private maxDistance = 20;
+  private disposed = false;
 
   constructor(
     camera: THREE.PerspectiveCamera,
@@ -35,24 +51,13 @@ export class CubeCameraController {
     this.onStart = options.onStart;
     this.onChange = options.onChange;
     this.mode = options.mode ?? "orbit";
-    this.controls = this.createControls(this.mode);
+    this.controls = this.createOrbitControls();
+    if (this.mode === "free-tumble") {
+      void this.loadAndAttachArcball(this.modeGeneration);
+    }
   }
 
-  private createControls(mode: CameraMode): OrbitControls | ArcballControls {
-    if (mode === "free-tumble") {
-      const arcball = new ArcballControls(this.camera, this.domElement, this.scene);
-      arcball.setGizmosVisible(false);
-      arcball.enablePan = false;
-      arcball.enableFocus = false;
-      arcball.enableAnimations = true;
-      arcball.dampingFactor = 18;
-      arcball.minDistance = this.minDistance;
-      arcball.maxDistance = this.maxDistance;
-      arcball.addEventListener("start", this.onStart);
-      arcball.addEventListener("change", this.onChange);
-      return arcball;
-    }
-
+  private createOrbitControls(): OrbitControls {
     const orbit = new OrbitControls(this.camera, this.domElement);
     orbit.enableDamping = true;
     orbit.dampingFactor = 0.08;
@@ -62,6 +67,34 @@ export class CubeCameraController {
     orbit.addEventListener("start", this.onStart);
     orbit.addEventListener("change", this.onChange);
     return orbit;
+  }
+
+  private createArcballControls(ArcballControlsCtor: ArcballCtor): CameraControlsLike {
+    const arcball = new ArcballControlsCtor(this.camera, this.domElement, this.scene);
+    arcball.setGizmosVisible(false);
+    arcball.enablePan = false;
+    arcball.enableFocus = false;
+    arcball.enableAnimations = true;
+    arcball.dampingFactor = 18;
+    arcball.minDistance = this.minDistance;
+    arcball.maxDistance = this.maxDistance;
+    arcball.addEventListener("start", this.onStart);
+    arcball.addEventListener("change", this.onChange);
+    return arcball as unknown as CameraControlsLike;
+  }
+
+  private async loadAndAttachArcball(generation: number): Promise<void> {
+    if (!this.arcballCtor) {
+      const mod = await import("three/addons/controls/ArcballControls.js");
+      this.arcballCtor = mod.ArcballControls;
+    }
+    if (this.disposed || generation !== this.modeGeneration || this.mode !== "free-tumble") {
+      return;
+    }
+    this.detachControls();
+    this.controls = this.createArcballControls(this.arcballCtor);
+    this.controls.update();
+    this.onChange();
   }
 
   private detachControls(): void {
@@ -76,17 +109,26 @@ export class CubeCameraController {
 
   setMode(mode: CameraMode): void {
     if (mode === this.mode) return;
-    this.detachControls();
     this.mode = mode;
+    const generation = ++this.modeGeneration;
 
-    // Restore +Y up before attaching OrbitControls so it never gets stuck upside down.
     if (mode === "orbit") {
+      this.detachControls();
+      // Restore +Y up before attaching OrbitControls so it never gets stuck upside down.
       this.camera.up.copy(UP_VECTOR);
       this.camera.lookAt(ORIGIN);
+      this.controls = this.createOrbitControls();
+      this.controls.update();
+      return;
     }
 
-    this.controls = this.createControls(mode);
-    this.controls.update();
+    if (this.arcballCtor) {
+      this.detachControls();
+      this.controls = this.createArcballControls(this.arcballCtor);
+      this.controls.update();
+    } else {
+      void this.loadAndAttachArcball(generation);
+    }
   }
 
   setDistanceBounds(minDistance: number, maxDistance: number): void {
@@ -117,7 +159,16 @@ export class CubeCameraController {
     this.controls.update();
   }
 
+  syncAfterResize(): void {
+    if (this.controls instanceof OrbitControls) {
+      this.controls.update();
+    } else {
+      this.controls.setCamera?.(this.camera);
+    }
+  }
+
   dispose(): void {
+    this.disposed = true;
     this.detachControls();
   }
 }

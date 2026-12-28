@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { FACE_NORMALS, type GridVector3 } from "../../engine/index.ts";
-import type { SliceAnimator } from "../animation/sliceAnimator.ts";
 import type { CubeCameraController } from "../camera/cameraController.ts";
 import type { CubeMeshRig } from "../cube/cubeGeometry.ts";
+import type { SliceAnimator } from "../sliceAnimator.ts";
 import {
   findMoveForSlice,
   resolveDragSlice,
@@ -17,6 +17,10 @@ const RADIANS_PER_PIXEL = 0.011;
 const COMMIT_ANGLE_RAD = 0.44; // ~25°
 const FLICK_VELOCITY_RAD_S = 2.2;
 const DOUBLE_TURN_ANGLE_RAD = (3 * Math.PI) / 4; // 135°
+const CUBE_HOVER_BOX = new THREE.Box3(
+  new THREE.Vector3(-1.475, -1.475, -1.475),
+  new THREE.Vector3(1.475, 1.475, 1.475),
+);
 
 /**
  * Explicit state machine (`IDLE -> DRAG_PENDING -> DRAG_SLICE`) bridging Three.js Raycaster
@@ -47,6 +51,7 @@ export class CubeDragController {
   private cubiePos: GridVector3 = [0, 0, 0];
   private faceNormal: GridVector3 = [0, 0, 1];
   private sliceCandidate: DragSliceCandidate | null = null;
+  private cachedRect: DOMRect | null = null;
 
   constructor(options: {
     domElement: HTMLElement;
@@ -70,13 +75,37 @@ export class CubeDragController {
     this.domElement.addEventListener("pointercancel", this.handlePointerCancel);
   }
 
-  private raycastCube(clientX: number, clientY: number): THREE.Intersection | null {
-    const rect = this.domElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
+  invalidateRect(): void {
+    this.cachedRect = null;
+  }
+
+  private getElementRect(): DOMRect {
+    if (!this.cachedRect) {
+      this.cachedRect = this.domElement.getBoundingClientRect();
+    }
+    return this.cachedRect;
+  }
+
+  private updateRaycaster(clientX: number, clientY: number, forceFreshRect = false): boolean {
+    if (forceFreshRect) {
+      this.cachedRect = this.domElement.getBoundingClientRect();
+    }
+    const rect = this.getElementRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
 
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    return true;
+  }
+
+  private raycastHoverCube(clientX: number, clientY: number): boolean {
+    if (!this.updateRaycaster(clientX, clientY, false)) return false;
+    return this.raycaster.ray.intersectsBox(CUBE_HOVER_BOX);
+  }
+
+  private raycastCube(clientX: number, clientY: number): THREE.Intersection | null {
+    if (!this.updateRaycaster(clientX, clientY, true)) return null;
 
     const hits = this.raycaster.intersectObjects(
       this.cubeRig.pickableMeshes as unknown as THREE.Object3D[],
@@ -148,8 +177,9 @@ export class CubeDragController {
   private readonly handlePointerMove = (event: PointerEvent): void => {
     if (this.phase === "IDLE") {
       if (event.pointerType === "mouse" && !this.sliceAnimator.isAnimating()) {
-        const hit = this.raycastCube(event.clientX, event.clientY);
-        this.domElement.style.cursor = hit ? "pointer" : "grab";
+        this.domElement.style.cursor = this.raycastHoverCube(event.clientX, event.clientY)
+          ? "pointer"
+          : "grab";
       }
       return;
     }

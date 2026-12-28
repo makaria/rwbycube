@@ -6,6 +6,8 @@ import {
   CORE_RADIUS,
   CUBIE_BEVEL_RADIUS,
   CUBIE_SIZE,
+  STICKER_SIZE,
+  computeCubeGapMetrics,
   createCubeMeshRig,
 } from "./cubeGeometry.ts";
 import { CubeMaterialBank } from "./cubeMaterials.ts";
@@ -46,6 +48,15 @@ describe("scene/cubeGeometry", () => {
         stickerCount += group.children.length - 1;
       }
       expect(stickerCount).toBe(54);
+
+      // Dynamic gap adjustment updates sticker positions cleanly without throwing.
+      rig.setStickerGap(0);
+      const seamless = computeCubeGapMetrics(0);
+      expect(seamless.stickerSize).toBeCloseTo(0.992, 3);
+      expect(seamless.cubieSize - seamless.stickerSize).toBeLessThan(0.01);
+
+      const standard = computeCubeGapMetrics(1);
+      expect(standard.stickerSize).toBeCloseTo(STICKER_SIZE, 5);
     } finally {
       rig.dispose();
       materials.dispose();

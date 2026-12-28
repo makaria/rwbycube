@@ -6,12 +6,14 @@ import {
   RotationMatrix3,
   applyMove,
   createSolvedCube,
-} from "../../engine/index.ts";
+} from "../engine/index.ts";
 import { moveSpecToAxisAngle, rotationMatrixToQuaternion } from "./mathBridge.ts";
 
 describe("scene/mathBridge", () => {
   it("maps RotationMatrix3.IDENTITY to the identity quaternion", () => {
-    const q = rotationMatrixToQuaternion(RotationMatrix3.IDENTITY);
+    const out = new THREE.Quaternion();
+    const q = rotationMatrixToQuaternion(RotationMatrix3.IDENTITY, out);
+    expect(q).toBe(out);
     expect(q.x).toBeCloseTo(0, 6);
     expect(q.y).toBeCloseTo(0, 6);
     expect(q.z).toBeCloseTo(0, 6);
@@ -20,6 +22,8 @@ describe("scene/mathBridge", () => {
 
   it("matches Layer A positions and orientations with Three.js quaternions for all 27 moves", () => {
     const baseState = applyMove(createSolvedCube(), "R");
+    const qPrev = new THREE.Quaternion();
+    const qActual = new THREE.Quaternion();
 
     for (const move of ALL_MOVES) {
       const spec = MOVE_SPECS[move];
@@ -45,9 +49,9 @@ describe("scene/mathBridge", () => {
         expect(expectedPos.y).toBeCloseTo(next.pos[1], 5);
         expect(expectedPos.z).toBeCloseTo(next.pos[2], 5);
 
-        const qPrev = rotationMatrixToQuaternion(prev.orientation);
+        rotationMatrixToQuaternion(prev.orientation, qPrev);
         const qExpected = qMove.clone().multiply(qPrev);
-        const qActual = rotationMatrixToQuaternion(next.orientation);
+        rotationMatrixToQuaternion(next.orientation, qActual);
         expect(Math.abs(qActual.dot(qExpected))).toBeGreaterThan(0.999999);
       }
     }

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CUBE_FACES, type CubeTheme } from "../../themes/index.ts";
+import { CUBE_FACES, type CubeTheme } from "../themes/index.ts";
 
 const PARTICLE_COUNT = 96;
 const DURATION_SEC = 1.4;

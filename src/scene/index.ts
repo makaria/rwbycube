@@ -1,5 +1,10 @@
-export { CubeViewport, type CubeViewportOptions } from "./CubeViewport.ts";
-export { SliceAnimator, type CommitMeta } from "./animation/sliceAnimator.ts";
+export {
+  CubeViewport,
+  computeIdealCameraDistance,
+  computeRescaledCameraDistance,
+  type CubeViewportOptions,
+} from "./CubeViewport.ts";
+export { SliceAnimator, type CommitMeta, type MoveIntent } from "./sliceAnimator.ts";
 export { CubeCameraController, type CameraMode } from "./camera/cameraController.ts";
 export { mapViewFaceToCanonical } from "./camera/viewBasis.ts";
 export { CubeDragController } from "./interaction/dragController.ts";
@@ -12,14 +17,16 @@ export {
   STICKER_CORNER_RADIUS,
   STICKER_SIZE,
   STICKER_Z_OFFSET,
+  computeCubeGapMetrics,
   createCubeMeshRig,
+  type CubeGapMetrics,
   type CubeMeshRig,
 } from "./cube/cubeGeometry.ts";
 export { CubeMaterialBank } from "./cube/cubeMaterials.ts";
-export { SolveBurstEffect } from "./effects/solveBurst.ts";
+export { SolveBurstEffect } from "./solveBurst.ts";
 export {
   setupStudioLighting,
   type LightingMode,
   type StudioLightingRig,
-} from "./lighting/studioLighting.ts";
-export { moveSpecToAxisAngle, rotationMatrixToQuaternion } from "./math/mathBridge.ts";
+} from "./studioLighting.ts";
+export { moveSpecToAxisAngle, rotationMatrixToQuaternion } from "./mathBridge.ts";

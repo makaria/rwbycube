@@ -25,7 +25,35 @@ export const STICKER_CURVE_SEGMENTS = 5;
 
 /** Pushes stickers 0.003 units proud of the cubie face (0.475) to prevent GPU Z-fighting flicker. */
 export const STICKER_Z_OFFSET = 0.003;
-const STICKER_FACE_DISTANCE = CUBIE_SIZE / 2 + STICKER_Z_OFFSET;
+
+export interface CubeGapMetrics {
+  readonly gap: number;
+  readonly cubieSize: number;
+  readonly bevelRadius: number;
+  readonly stickerSize: number;
+  readonly stickerCornerRadius: number;
+  readonly stickerFaceDistance: number;
+}
+
+/**
+ * Computes cubie & sticker dimensions for a normalized cell gap (`0` = seamless, `1` = standard).
+ */
+export function computeCubeGapMetrics(gap: number): CubeGapMetrics {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(gap) ? gap : 1));
+  const cubieSize = 0.996 - clamped * (0.996 - CUBIE_SIZE);
+  const bevelRadius = 0.002 + clamped * (CUBIE_BEVEL_RADIUS - 0.002);
+  const stickerSize = cubieSize - 2 * bevelRadius;
+  const stickerCornerRadius = 0.002 + clamped * (STICKER_CORNER_RADIUS - 0.002);
+  const stickerFaceDistance = cubieSize / 2 + STICKER_Z_OFFSET;
+  return {
+    gap: clamped,
+    cubieSize,
+    bevelRadius,
+    stickerSize,
+    stickerCornerRadius,
+    stickerFaceDistance,
+  };
+}
 
 /**
  * Spherical inner core hiding gaps between cubies without protruding through corners
@@ -40,11 +68,13 @@ export interface CubeMeshRig {
   readonly cubieGroups: ReadonlyMap<string, THREE.Group>;
   readonly pickableMeshes: readonly THREE.Mesh[];
   syncMaterials(materials: CubeMaterialBank): void;
+  setStickerGap(gap: number): void;
   dispose(): void;
 }
 
 interface StickerSlot {
   readonly mesh: THREE.Mesh;
+  readonly face: CubeFace;
   readonly tileIndex: number; // 0..8 for 3x3 full-face image slicing
 }
 
@@ -151,7 +181,11 @@ function getTileIndex(face: CubeFace, home: GridVector3): number {
  * Builds the 3D cube scene-graph (`cubeGroup -> core + 26 cubieGroups -> body + 1..3 stickers`)
  * using shared GPU geometries (including 9 pre-sliced 3x3 UV geometries for full-face portraits).
  */
-export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank): CubeMeshRig {
+export function createCubeMeshRig(
+  state: CubeState,
+  materials: CubeMaterialBank,
+  initialGap = 1,
+): CubeMeshRig {
   const cubeGroup = new THREE.Group();
   const cubieGroups = new Map<string, THREE.Group>();
   const pickableMeshes: THREE.Mesh[] = [];
@@ -170,31 +204,43 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
     CORE_WIDTH_SEGMENTS,
     CORE_HEIGHT_SEGMENTS,
   );
-  const cubieGeometry = new RoundedBoxGeometry(
-    CUBIE_SIZE,
-    CUBIE_SIZE,
-    CUBIE_SIZE,
-    CUBIE_BEVEL_SEGMENTS,
-    CUBIE_BEVEL_RADIUS,
-  );
-  const fullStickerGeometry = createRoundedStickerGeometry(
-    STICKER_SIZE,
-    STICKER_CORNER_RADIUS,
-    STICKER_CURVE_SEGMENTS,
-  );
-  const slicedStickerGeometries: THREE.ShapeGeometry[] = [];
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
-      slicedStickerGeometries.push(
-        createRoundedStickerGeometry(STICKER_SIZE, STICKER_CORNER_RADIUS, STICKER_CURVE_SEGMENTS, {
-          u0: col / 3,
-          v0: row / 3,
-          uSpan: 1 / 3,
-          vSpan: 1 / 3,
-        }),
-      );
+
+  function buildGapGeometries(metrics: CubeGapMetrics) {
+    const cubieGeo = new RoundedBoxGeometry(
+      metrics.cubieSize,
+      metrics.cubieSize,
+      metrics.cubieSize,
+      CUBIE_BEVEL_SEGMENTS,
+      metrics.bevelRadius,
+    );
+    const fullStickerGeo = createRoundedStickerGeometry(
+      metrics.stickerSize,
+      metrics.stickerCornerRadius,
+      STICKER_CURVE_SEGMENTS,
+    );
+    const slicedStickerGeos: THREE.ShapeGeometry[] = [];
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        slicedStickerGeos.push(
+          createRoundedStickerGeometry(
+            metrics.stickerSize,
+            metrics.stickerCornerRadius,
+            STICKER_CURVE_SEGMENTS,
+            {
+              u0: col / 3,
+              v0: row / 3,
+              uSpan: 1 / 3,
+              vSpan: 1 / 3,
+            },
+          ),
+        );
+      }
     }
+    return { cubieGeo, fullStickerGeo, slicedStickerGeos };
   }
+
+  let currentMetrics = computeCubeGapMetrics(initialGap);
+  let activeGeometries = buildGapGeometries(currentMetrics);
 
   const coreMesh = new THREE.Mesh(coreGeometry, materials.getCoreMaterial());
   cubeGroup.add(coreMesh);
@@ -203,7 +249,7 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
     const group = new THREE.Group();
     group.name = cubie.id;
 
-    const body = new THREE.Mesh(cubieGeometry, materials.getBodyMaterial());
+    const body = new THREE.Mesh(activeGeometries.cubieGeo, materials.getBodyMaterial());
     body.userData.cubieId = cubie.id;
     bodyMeshes.push(body);
     pickableMeshes.push(body);
@@ -214,17 +260,19 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
       const tileIndex = getTileIndex(face, cubie.home);
       const isFullFace = materials.getFaceImageLayout(face) === "full-face";
       const sticker = new THREE.Mesh(
-        isFullFace ? slicedStickerGeometries[tileIndex] : fullStickerGeometry,
+        isFullFace
+          ? activeGeometries.slicedStickerGeos[tileIndex]
+          : activeGeometries.fullStickerGeo,
         materials.getStickerMaterial(face),
       );
       sticker.userData.cubieId = cubie.id;
       sticker.position.set(
-        nx * STICKER_FACE_DISTANCE,
-        ny * STICKER_FACE_DISTANCE,
-        nz * STICKER_FACE_DISTANCE,
+        nx * currentMetrics.stickerFaceDistance,
+        ny * currentMetrics.stickerFaceDistance,
+        nz * currentMetrics.stickerFaceDistance,
       );
       sticker.rotation.copy(getStickerEuler(face));
-      stickerSlotsByFace[face].push({ mesh: sticker, tileIndex });
+      stickerSlotsByFace[face].push({ mesh: sticker, face, tileIndex });
       pickableMeshes.push(sticker);
       group.add(sticker);
     }
@@ -248,18 +296,55 @@ export function createCubeMeshRig(state: CubeState, materials: CubeMaterialBank)
         const isFullFace = nextMaterials.getFaceImageLayout(face) === "full-face";
         for (const slot of stickerSlotsByFace[face]) {
           slot.mesh.material = stickerMat;
-          const nextGeom = isFullFace ? slicedStickerGeometries[slot.tileIndex] : fullStickerGeometry;
+          const nextGeom = isFullFace
+            ? activeGeometries.slicedStickerGeos[slot.tileIndex]
+            : activeGeometries.fullStickerGeo;
           if (slot.mesh.geometry !== nextGeom) {
             slot.mesh.geometry = nextGeom;
           }
         }
       }
     },
+    setStickerGap(gap: number) {
+      const nextMetrics = computeCubeGapMetrics(gap);
+      if (Math.abs(nextMetrics.gap - currentMetrics.gap) < 1e-4) {
+        return;
+      }
+
+      const prevGeometries = activeGeometries;
+      activeGeometries = buildGapGeometries(nextMetrics);
+      currentMetrics = nextMetrics;
+
+      for (const mesh of bodyMeshes) {
+        mesh.geometry = activeGeometries.cubieGeo;
+      }
+
+      for (const face of CUBE_FACES) {
+        const [nx, ny, nz] = FACE_NORMALS[face];
+        const isFullFace = materials.getFaceImageLayout(face) === "full-face";
+        for (const slot of stickerSlotsByFace[face]) {
+          slot.mesh.geometry = isFullFace
+            ? activeGeometries.slicedStickerGeos[slot.tileIndex]
+            : activeGeometries.fullStickerGeo;
+          slot.mesh.position.set(
+            nx * nextMetrics.stickerFaceDistance,
+            ny * nextMetrics.stickerFaceDistance,
+            nz * nextMetrics.stickerFaceDistance,
+          );
+        }
+      }
+
+      prevGeometries.cubieGeo.dispose();
+      prevGeometries.fullStickerGeo.dispose();
+      for (const geom of prevGeometries.slicedStickerGeos) {
+        geom.dispose();
+      }
+    },
     dispose() {
       coreGeometry.dispose();
-      cubieGeometry.dispose();
-      fullStickerGeometry.dispose();
-      for (const geom of slicedStickerGeometries) {
+      activeGeometries.cubieGeo.dispose();
+      activeGeometries.fullStickerGeo.dispose();
+      for (const geom of activeGeometries.slicedStickerGeos) {
         geom.dispose();
       }
     },
