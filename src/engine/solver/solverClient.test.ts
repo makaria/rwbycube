@@ -75,4 +75,24 @@ describe("engine/solver/SolverClient", () => {
     const fallbackRes = await promise;
     expect(fallbackRes.moves).toEqual(["D'"]);
   });
+
+  it("serializes cubies for off-thread Supercube solving in picture mode", async () => {
+    const fake = createFakeWorker();
+    const client = new SolverClient({ createWorker: () => fake.worker });
+    const state = applyMove(createSolvedCube(), "R");
+    const promise = client.solve(state, { solveCheckMode: "picture" });
+
+    expect(fake.posted[0]?.type).toBe("SOLVE");
+    if (fake.posted[0]?.type === "SOLVE") {
+      expect(fake.posted[0].cubies).toHaveLength(26);
+    }
+
+    fake.emit({
+      type: "RESULT",
+      requestId: 1,
+      result: { moves: ["R'"], phase1Length: 1, phase2Length: 0, elapsedMs: 1 },
+    });
+    const res = await promise;
+    expect(res.moves).toEqual(["R'"]);
+  });
 });

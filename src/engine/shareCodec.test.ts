@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RWBY_DEFAULT_THEME, RWBY_SALEM_THEME } from "../themes/index.ts";
+import { CLASSIC_CUBE_THEME, RWBY_DEFAULT_THEME } from "../themes/index.ts";
 import { generateScramble } from "./moves.ts";
 import { decodeSolveShare, encodeSolveShare } from "./shareCodec.ts";
 import type { TimelineEntry } from "./timeline.ts";
@@ -20,7 +20,7 @@ describe("engine/shareCodec", () => {
       entries,
       totalMs: atMs,
       assisted: false,
-      theme: RWBY_SALEM_THEME,
+      theme: CLASSIC_CUBE_THEME,
     });
 
     expect(encoded.startsWith("v1_")).toBe(true);
@@ -31,7 +31,7 @@ describe("engine/shareCodec", () => {
     expect(decoded.entries.map((e) => e.move)).toEqual(solveMoves);
     expect(decoded.totalMs).toBe(atMs);
     expect(decoded.assisted).toBe(false);
-    expect(decoded.themeId).toBe(RWBY_SALEM_THEME.id);
+    expect(decoded.themeId).toBe(CLASSIC_CUBE_THEME.id);
     expect(decoded.entries[10].gapMs).toBe(1850);
   });
 

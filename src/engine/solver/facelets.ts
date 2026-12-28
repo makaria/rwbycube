@@ -1,4 +1,5 @@
-import { FACE_NORMALS, getFaceStickers } from "../index.ts";
+import { getFaceStickers } from "../cubeState.ts";
+import { FACE_NORMALS } from "../moves.ts";
 import type { CubeFace, CubeState, GridVector3 } from "../types.ts";
 
 export const SOLVED_FACELETS =

@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   OUTER_MOVES,
-  SOLVED_FACELETS,
   applyMove,
   applyMoves,
   createSolvedCube,
-  cubeStateToFacelets,
   generateScramble,
-  getBestNextMove,
   isSolved,
-  solveCube,
   type Move,
 } from "../index.ts";
+import {
+  SOLVED_FACELETS,
+  cubeStateToFacelets,
+  getBestNextMove,
+  solveCube,
+} from "./index.ts";
 
 function createSeededRng(seed: number): () => number {
   let state = seed >>> 0;

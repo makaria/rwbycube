@@ -1,5 +1,5 @@
 import { applyMove, createSolvedCube } from "../cubeState.ts";
-import type { CubeFace, Move } from "../types.ts";
+import type { CubeFace, Move, SolveCheckMode } from "../types.ts";
 import { cubeStateToFacelets } from "./facelets.ts";
 
 interface CubieCube {
@@ -12,6 +12,7 @@ interface CubieCube {
 export interface SolveOptions {
   maxLength?: number;
   timeoutMs?: number;
+  solveCheckMode?: SolveCheckMode;
 }
 
 export interface SolveResult {

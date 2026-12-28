@@ -50,15 +50,8 @@ export {
   type TimelineEntry,
 } from "./timeline.ts";
 
-export {
-  SOLVED_FACELETS,
-  cubeStateToFacelets,
-  getBestNextMove,
-  solveCube,
-  warmUpSolver,
-  type SolveOptions,
-  type SolveResult,
-} from "./solver/index.ts";
+export type { SolveOptions, SolveResult } from "./solver/kociemba.ts";
+export type { CenterTwistCount } from "./solver/supercube.ts";
 
 export {
   SolverClient,

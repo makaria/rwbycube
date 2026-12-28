@@ -1,8 +1,13 @@
-import { CUBE_FACES, type CubeFace, type CubeTheme } from "../themes/index.ts";
-import { BUILT_IN_THEMES } from "../themes/presets.ts";
 import { ALL_MOVES } from "./moves.ts";
 import type { TimelineEntry } from "./timeline.ts";
-import type { Move } from "./types.ts";
+import { CUBE_FACES, type CubeFace, type Move } from "./types.ts";
+
+export interface ShareThemeColors {
+  readonly id: string;
+  readonly faces: Readonly<Record<CubeFace, { readonly color: string }>>;
+}
+
+export const DEFAULT_SHARE_PRESET_IDS = ["rwby-default", "rwby-chibi", "classic"] as const;
 
 export interface SharedSolvePayload {
   readonly scramble: Move[];
@@ -169,12 +174,12 @@ export function encodeSolveShare(params: {
   entries: readonly TimelineEntry[];
   totalMs: number;
   assisted: boolean;
-  theme?: CubeTheme;
+  theme?: ShareThemeColors;
+  presetIds?: readonly string[];
 }): string {
   const writer = new BitWriter();
-  const presetIndex = params.theme
-    ? BUILT_IN_THEMES.findIndex((t) => t.id === params.theme!.id)
-    : 0;
+  const presets = params.presetIds ?? DEFAULT_SHARE_PRESET_IDS;
+  const presetIndex = params.theme ? presets.indexOf(params.theme.id) : 0;
   const hasCustomColors = params.theme !== undefined && presetIndex < 0;
   const hasLaps = params.entries.length > 0 && params.entries.length <= 450;
 
@@ -222,7 +227,10 @@ export function encodeSolveShare(params: {
   return `${CODEC_PREFIX}${toBase64Url(writer.finish())}`;
 }
 
-export function decodeSolveShare(encoded: string): SharedSolvePayload {
+export function decodeSolveShare(
+  encoded: string,
+  presetIds: readonly string[] = DEFAULT_SHARE_PRESET_IDS,
+): SharedSolvePayload {
   if (!encoded.startsWith(CODEC_PREFIX)) {
     throw new Error("Invalid share link prefix");
   }
@@ -252,7 +260,7 @@ export function decodeSolveShare(encoded: string): SharedSolvePayload {
     customColors = colors;
   } else {
     const presetIdx = reader.readUint8();
-    themeId = BUILT_IN_THEMES[presetIdx]?.id ?? BUILT_IN_THEMES[0].id;
+    themeId = presetIds[presetIdx] ?? presetIds[0] ?? DEFAULT_SHARE_PRESET_IDS[0];
   }
 
   const scrambleLen = reader.readUint8();

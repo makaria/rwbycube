@@ -1,6 +1,21 @@
 import type { RotationMatrix3 } from "./rotationMatrix.ts";
 
-export { CUBE_FACES, OPPOSITE_FACE, type CubeFace } from "../themes/types.ts";
+/**
+ * Standard 3x3 magic cube face identifiers.
+ * Opposite pairs: U/D, F/B, R/L.
+ */
+export type CubeFace = "U" | "D" | "F" | "B" | "R" | "L";
+
+export const CUBE_FACES: readonly CubeFace[] = ["U", "D", "F", "B", "R", "L"] as const;
+
+export const OPPOSITE_FACE: Readonly<Record<CubeFace, CubeFace>> = {
+  U: "D",
+  D: "U",
+  F: "B",
+  B: "F",
+  R: "L",
+  L: "R",
+};
 
 export type Axis = "x" | "y" | "z";
 export type LayerCoord = -1 | 0 | 1;
