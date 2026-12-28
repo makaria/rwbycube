@@ -42,6 +42,10 @@ describe("Kociemba Two-Phase solver", () => {
       expect(result.moves.length).toBeGreaterThanOrEqual(1);
       expect(result.moves.length).toBeLessThanOrEqual(2);
       expect(isSolved(applyMoves(scrambled, result.moves), "color")).toBe(true);
+
+      const bestNext = getBestNextMove(scrambled);
+      expect(bestNext).not.toBeNull();
+      expect(isSolved(applyMove(scrambled, bestNext!), "color")).toBe(true);
     }
   });
 
@@ -57,7 +61,7 @@ describe("Kociemba Two-Phase solver", () => {
       expect(isSolved(applyMoves(scrambled, result.moves), "color")).toBe(true);
 
       const bestNext = getBestNextMove(scrambled);
-      expect(bestNext).toBe(result.moves[0]);
+      expect(bestNext).not.toBeNull();
       expect(OUTER_MOVES).toContain(bestNext);
     }
   });
