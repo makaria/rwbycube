@@ -1,0 +1,848 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import {
+  SolverClient,
+  applyMoves,
+  computeReplayTurnMs,
+  computeSessionState,
+  computeTps,
+  createFreshSession,
+  createSolvedCube,
+  decodeSolveShare,
+  encodeSolveShare,
+  generateScramble,
+  invertMove,
+  isSolved,
+  recordMove,
+  scaleGapMs,
+  stepCursor,
+  type CubeFace,
+  type Move,
+  type ReplayMode,
+  type SolveSession,
+} from "../engine/index.ts";
+import { playSolvedChime, playTurnClick, vibrate } from "../libs/audio.ts";
+import { createCubePersistence } from "../libs/cubePersistence.ts";
+import { formatDurationMs } from "../libs/format.ts";
+import { formatSolveSharePayload } from "../libs/share.ts";
+import type { PersistedSolveRecord, UnreadableHistoryEntry } from "../libs/solveHistory.ts";
+import type { JsonStore } from "../libs/store.ts";
+import type { ViewerPrefs } from "../libs/viewerPrefs.ts";
+import { CubeViewport, type CommitMeta } from "../scene/index.ts";
+import {
+  CUBE_FACES,
+  RWBY_DEFAULT_THEME,
+  applyThemeOverrides,
+  themeHasImages,
+  type CubeTheme,
+  type CubeThemeOverrides,
+  type ThemeStore,
+} from "../themes/index.ts";
+import { useShare } from "./useShare.ts";
+
+const cubePersistence = createCubePersistence();
+
+const KEY_TO_VIEW_FACE: Readonly<Record<string, CubeFace>> = {
+  u: "U",
+  d: "D",
+  l: "L",
+  r: "R",
+  f: "F",
+  b: "B",
+};
+
+function readInitialShareFromUrl(themeStore: ThemeStore): {
+  session: SolveSession | null;
+  themeOverride: CubeTheme | null;
+  error: string | null;
+} {
+  if (typeof window === "undefined") {
+    return { session: null, themeOverride: null, error: null };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const encoded = params.get("r");
+  if (!encoded) return { session: null, themeOverride: null, error: null };
+
+  try {
+    const decoded = decodeSolveShare(encoded);
+    let themeOverride: CubeTheme | null = null;
+    if (decoded.customColors) {
+      const overrides: CubeThemeOverrides = {};
+      for (const face of CUBE_FACES) {
+        overrides[face] = { color: decoded.customColors[face] };
+      }
+      themeOverride = applyThemeOverrides(RWBY_DEFAULT_THEME, overrides, {
+        id: "shared-custom",
+        name: "Shared Theme",
+      });
+    } else if (decoded.themeId) {
+      themeOverride = themeStore.getThemeById(decoded.themeId) ?? null;
+    }
+
+    const session: SolveSession = {
+      scramble: decoded.scramble,
+      entries: decoded.entries,
+      cursor: 0,
+      phase: "idle",
+      assisted: decoded.assisted,
+      totalMs: decoded.totalMs,
+    };
+    return { session, themeOverride, error: null };
+  } catch (err) {
+    return {
+      session: null,
+      themeOverride: null,
+      error: err instanceof Error ? err.message : "Invalid share link",
+    };
+  }
+}
+
+export interface UseCubeSessionOptions {
+  stageRef: RefObject<HTMLDivElement | null>;
+  timerSpanRef: RefObject<HTMLSpanElement | null>;
+  themeStore: ThemeStore;
+  viewerPrefsStore: JsonStore<ViewerPrefs>;
+  activeTheme: CubeTheme;
+  displayedTheme: CubeTheme;
+  prefs: ViewerPrefs;
+  keyboardBlocked: boolean;
+  overlayInsetPx?: number;
+  onInitialThemeOverride: (theme: CubeTheme) => void;
+}
+
+/**
+ * Headless session controller owning `CubeViewport`, `SolverClient`, WCA timer RAF,
+ * replay playback, IndexedDB persistence, URL sharing, and keyboard shortcuts.
+ */
+export function useCubeSession({
+  stageRef,
+  timerSpanRef,
+  themeStore,
+  viewerPrefsStore,
+  activeTheme,
+  displayedTheme,
+  prefs,
+  keyboardBlocked,
+  overlayInsetPx = 0,
+  onInitialThemeOverride,
+}: UseCubeSessionOptions) {
+  const [initialShare] = useState(() => readInitialShareFromUrl(themeStore));
+  const [history, setHistory] = useState<PersistedSolveRecord[]>([]);
+  const [unreadableHistory, setUnreadableHistory] = useState<UnreadableHistoryEntry[]>([]);
+  const [storageAvailable, setStorageAvailable] = useState(true);
+  const [session, setSession] = useState<SolveSession>(
+    () => initialShare.session ?? createFreshSession(),
+  );
+  const [shareError, setShareError] = useState<string | null>(() => initialShare.error);
+  const [contextLost, setContextLost] = useState(false);
+  const [animating, setAnimating] = useState(false);
+
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replayMode, setReplayMode] = useState<ReplayMode>("smart");
+  const [replaySpeed, setReplaySpeed] = useState(1);
+  const [pausedNoticeMs, setPausedNoticeMs] = useState<number | null>(null);
+  const [hintMove, setHintMove] = useState<Move | null>(null);
+  const [hintBusy, setHintBusy] = useState(false);
+  const [solveCount, setSolveCount] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+  const { copied: shareCopied, share: invokeShare } = useShare({ preferNativeShare: true });
+
+  const viewportRef = useRef<CubeViewport | null>(null);
+  const solverClientRef = useRef<SolverClient | null>(null);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const activeThemeRef = useRef(activeTheme);
+  activeThemeRef.current = activeTheme;
+  const soundEnabledRef = useRef(prefs.soundEnabled);
+  soundEnabledRef.current = prefs.soundEnabled;
+  const keyboardShortcutsRef = useRef(prefs.keyboardShortcuts);
+  keyboardShortcutsRef.current = prefs.keyboardShortcuts;
+  const pictureModeRef = useRef(prefs.pictureMode);
+  pictureModeRef.current = prefs.pictureMode;
+
+  const solveStartPerfRef = useRef<number | null>(null);
+  const autoSolvingRef = useRef(false);
+  const replayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hydrationDoneRef = useRef(false);
+  const userTouchedSessionRef = useRef(false);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === message ? null : prev));
+    }, 2200);
+  }, []);
+
+  // Apply URL share theme override + enable ReplayBar once on mount
+  useEffect(() => {
+    if (initialShare.themeOverride) {
+      onInitialThemeOverride(initialShare.themeOverride);
+    }
+    if (initialShare.session !== null && !viewerPrefsStore.get().showReplayBar) {
+      viewerPrefsStore.set({ ...viewerPrefsStore.get(), showReplayBar: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Hydrate history, storage availability, and active session from IndexedDB on mount
+  useEffect(() => {
+    let cancelled = false;
+    const hasSharedUrl = initialShare.session !== null;
+
+    void (async () => {
+      const available = await cubePersistence.isAvailable();
+      if (cancelled) return;
+      setStorageAvailable(available);
+
+      if (!available) {
+        hydrationDoneRef.current = true;
+        return;
+      }
+
+      const [loadedHistory, restoredSession] = await Promise.all([
+        cubePersistence.loadHistory(),
+        hasSharedUrl ? Promise.resolve(null) : cubePersistence.loadActiveSession(),
+      ]);
+      if (cancelled) return;
+
+      setHistory(loadedHistory.entries);
+      setUnreadableHistory(loadedHistory.unreadable);
+
+      if (restoredSession && !userTouchedSessionRef.current) {
+        const nextSession: SolveSession = {
+          scramble: restoredSession.scramble,
+          entries: restoredSession.entries,
+          cursor: restoredSession.cursor,
+          phase: restoredSession.phase,
+          assisted: restoredSession.assisted,
+          totalMs: restoredSession.totalMs,
+        };
+        sessionRef.current = nextSession;
+        setSession(nextSession);
+        if (restoredSession.phase === "solving" && restoredSession.totalMs > 0) {
+          solveStartPerfRef.current = performance.now() - restoredSession.totalMs;
+        }
+        viewportRef.current?.resetCube(
+          computeSessionState(
+            restoredSession.scramble,
+            restoredSession.entries,
+            restoredSession.cursor,
+          ),
+        );
+      }
+
+      hydrationDoneRef.current = true;
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialShare.session]);
+
+  // Persist active session snapshot to IndexedDB whenever session changes
+  useEffect(() => {
+    if (!hydrationDoneRef.current || !storageAvailable || initialShare.session !== null) {
+      return;
+    }
+    if (session.scramble.length === 0 && session.entries.length === 0) {
+      void cubePersistence.saveActiveSession(null);
+      return;
+    }
+    void cubePersistence.saveActiveSession({
+      scramble: session.scramble,
+      entries: session.entries,
+      cursor: session.cursor,
+      phase: session.phase,
+      assisted: session.assisted,
+      totalMs: session.totalMs,
+    });
+  }, [session, storageAvailable, initialShare.session]);
+
+  const handleViewportCommit = useCallback(
+    (nextState: ReturnType<typeof createSolvedCube>, move: Move | null, meta?: CommitMeta) => {
+      const vp = viewportRef.current;
+      setAnimating(vp ? vp.isAnimating() : false);
+
+      if (move === null || meta?.intent === "silent") {
+        return;
+      }
+
+      if (meta?.intent === "autosolve") {
+        if (soundEnabledRef.current) {
+          playTurnClick();
+        }
+        if (meta.batchRemaining === 0) {
+          autoSolvingRef.current = false;
+          const totalAutoMoves = meta.batchTotal ?? 0;
+          const fresh = createFreshSession();
+          sessionRef.current = fresh;
+          setSession(fresh);
+          setHintMove(null);
+          solveStartPerfRef.current = null;
+          vp?.triggerSolveBurst(activeThemeRef.current);
+          if (soundEnabledRef.current) {
+            playSolvedChime();
+          }
+          showToast(`Auto-solved in ${totalAutoMoves} moves (not saved to history)`);
+        }
+        return;
+      }
+
+      if (soundEnabledRef.current) {
+        playTurnClick();
+      }
+      if (meta?.source === "drag") {
+        vibrate(10);
+      }
+
+      const cur = sessionRef.current;
+      userTouchedSessionRef.current = true;
+      let elapsedMs = 0;
+      if (cur.entries.length === 0 || cur.cursor === 0) {
+        solveStartPerfRef.current = performance.now();
+        elapsedMs = 0;
+      } else if (solveStartPerfRef.current !== null) {
+        elapsedMs = performance.now() - solveStartPerfRef.current;
+      }
+
+      const markAssisted = meta?.source === "program";
+      const updated = recordMove(cur, move, elapsedMs, {
+        dragMs: meta?.dragMs,
+        markAssisted,
+        solveCheckMode: pictureModeRef.current ? "picture" : "color",
+      });
+      sessionRef.current = updated;
+      setSession(updated);
+      setHintMove(null);
+
+      if (updated.phase === "solved" && cur.phase !== "solved") {
+        setSolveCount((c) => c + 1);
+        vp?.triggerSolveBurst(activeThemeRef.current);
+        if (soundEnabledRef.current) {
+          playSolvedChime();
+        }
+        if (!pictureModeRef.current) {
+          const shouldAutoAlign =
+            activeThemeRef.current.autoAlignCenters ?? themeHasImages(activeThemeRef.current);
+          if (shouldAutoAlign && !isSolved(nextState, "picture")) {
+            vp?.alignCentersSmoothly();
+          }
+        }
+        void cubePersistence
+          .recordSolve({
+            totalMs: updated.totalMs,
+            moveCount: updated.entries.length,
+            assisted: updated.assisted,
+            themeId: activeThemeRef.current.id,
+            scramble: updated.scramble,
+            entries: updated.entries,
+          })
+          .then((saved) => {
+            if (saved) {
+              setHistory((prev) => [saved, ...prev].slice(0, 100));
+            }
+          });
+      }
+    },
+    [showToast],
+  );
+
+  // Mount Three.js viewport and persistent solver worker once
+  useEffect(() => {
+    const container = stageRef.current;
+    if (!container) return;
+
+    const initialPrefs = viewerPrefsStore.get();
+    const initialState = computeSessionState(
+      sessionRef.current.scramble,
+      sessionRef.current.entries,
+      sessionRef.current.cursor,
+    );
+
+    const viewport = new CubeViewport(container, {
+      theme: activeThemeRef.current,
+      state: initialState,
+      cameraMode: initialPrefs.cameraMode,
+      lightingMode: initialPrefs.lightingMode,
+      onStateChange: (nextState, move, _anim, meta) => {
+        handleViewportCommit(nextState, move, meta);
+      },
+      onContextLost: () => setContextLost(true),
+      onContextRestored: () => setContextLost(false),
+    });
+    viewportRef.current = viewport;
+
+    const solver = new SolverClient();
+    solverClientRef.current = solver;
+
+    return () => {
+      if (replayTimerRef.current !== null) {
+        clearTimeout(replayTimerRef.current);
+      }
+      solver.dispose();
+      solverClientRef.current = null;
+      viewport.dispose();
+      viewportRef.current = null;
+    };
+  }, [stageRef, viewerPrefsStore, handleViewportCommit]);
+
+  useEffect(() => {
+    viewportRef.current?.setTheme(displayedTheme);
+  }, [displayedTheme]);
+
+  useEffect(() => {
+    viewportRef.current?.setCameraMode(prefs.cameraMode);
+  }, [prefs.cameraMode]);
+
+  useEffect(() => {
+    viewportRef.current?.setLightingMode(prefs.lightingMode);
+  }, [prefs.lightingMode]);
+
+  useEffect(() => {
+    viewportRef.current?.setHorizontalOverlayInset(overlayInsetPx);
+  }, [overlayInsetPx]);
+
+  // Live 60fps WCA timer updating DOM text directly without React re-renders
+  useEffect(() => {
+    if (session.phase !== "solving" || replayPlaying) {
+      if (timerSpanRef.current) {
+        timerSpanRef.current.textContent =
+          session.phase === "solved" || session.totalMs > 0
+            ? formatDurationMs(session.totalMs)
+            : "0.00s";
+      }
+      return;
+    }
+
+    let rafId = 0;
+    const tick = () => {
+      if (timerSpanRef.current && solveStartPerfRef.current !== null) {
+        timerSpanRef.current.textContent = formatDurationMs(
+          performance.now() - solveStartPerfRef.current,
+        );
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [timerSpanRef, session.phase, session.totalMs, replayPlaying]);
+
+  const stopReplay = useCallback(() => {
+    if (replayTimerRef.current !== null) {
+      clearTimeout(replayTimerRef.current);
+      replayTimerRef.current = null;
+    }
+    setReplayPlaying(false);
+    setPausedNoticeMs(null);
+  }, []);
+
+  const stepToCursor = useCallback(
+    (targetCursor: number) => {
+      stopReplay();
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const cur = sessionRef.current;
+      const clamped = Math.max(0, Math.min(targetCursor, cur.entries.length));
+      const delta = clamped - cur.cursor;
+      if (delta === 0) return;
+
+      if (delta === 1) {
+        vp.enqueueMove(cur.entries[cur.cursor].move, 0.14, { source: "program", intent: "silent" });
+      } else if (delta === -1) {
+        vp.enqueueMove(invertMove(cur.entries[cur.cursor - 1].move), 0.14, {
+          source: "program",
+          intent: "silent",
+        });
+      } else {
+        vp.resetCube(computeSessionState(cur.scramble, cur.entries, clamped));
+      }
+
+      const updated = stepCursor(cur, clamped);
+      sessionRef.current = updated;
+      setSession(updated);
+    },
+    [stopReplay],
+  );
+
+  // Replay playback loop using `scaleGapMs` and `computeReplayTurnMs`
+  useEffect(() => {
+    if (!replayPlaying) return;
+    let cancelled = false;
+
+    const scheduleNext = (curCursor: number) => {
+      if (cancelled) return;
+      const cur = sessionRef.current;
+      if (curCursor >= cur.entries.length) {
+        setReplayPlaying(false);
+        setPausedNoticeMs(null);
+        return;
+      }
+
+      const entry = cur.entries[curCursor];
+      const scaledGap = curCursor === 0 ? 120 : scaleGapMs(entry.gapMs, replayMode, replaySpeed);
+      if (replayMode === "smart" && entry.gapMs > 1200) {
+        setPausedNoticeMs(entry.gapMs);
+      } else {
+        setPausedNoticeMs(null);
+      }
+
+      replayTimerRef.current = setTimeout(() => {
+        if (cancelled) return;
+        const vp = viewportRef.current;
+        if (!vp) return;
+
+        const nextEntry = sessionRef.current.entries[curCursor + 1];
+        const nextScaledGap = nextEntry
+          ? scaleGapMs(nextEntry.gapMs, replayMode, replaySpeed)
+          : 260;
+        const turnSec = computeReplayTurnMs(nextScaledGap, replaySpeed) / 1000;
+
+        vp.enqueueMove(entry.move, turnSec, { source: "program", intent: "silent" });
+
+        const advanced = stepCursor(sessionRef.current, curCursor + 1);
+        sessionRef.current = advanced;
+        setSession(advanced);
+        setPausedNoticeMs(null);
+
+        scheduleNext(curCursor + 1);
+      }, scaledGap);
+    };
+
+    const startCursor = sessionRef.current.cursor;
+    if (startCursor >= sessionRef.current.entries.length) {
+      viewportRef.current?.resetCube(computeSessionState(sessionRef.current.scramble, [], 0));
+      const rewound = stepCursor(sessionRef.current, 0);
+      sessionRef.current = rewound;
+      setSession(rewound);
+      scheduleNext(0);
+    } else {
+      scheduleNext(startCursor);
+    }
+
+    return () => {
+      cancelled = true;
+      if (replayTimerRef.current !== null) {
+        clearTimeout(replayTimerRef.current);
+        replayTimerRef.current = null;
+      }
+      setPausedNoticeMs(null);
+    };
+  }, [replayPlaying, replayMode, replaySpeed]);
+
+  // Keyboard shortcuts: U D L R F B (Shift = ') and Ctrl/Cmd+Z undo
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!keyboardShortcutsRef.current || autoSolvingRef.current || keyboardBlocked) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          stepToCursor(sessionRef.current.cursor + 1);
+        } else {
+          stepToCursor(sessionRef.current.cursor - 1);
+        }
+        return;
+      }
+
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const face = KEY_TO_VIEW_FACE[event.key.toLowerCase()];
+      if (!face) return;
+
+      event.preventDefault();
+      stopReplay();
+      viewportRef.current?.enqueueViewMove(face, event.shiftKey ? "'" : "", undefined, {
+        source: "key",
+        intent: "user",
+      });
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [keyboardBlocked, stepToCursor, stopReplay]);
+
+  const handleScramble = useCallback(() => {
+    stopReplay();
+    const vp = viewportRef.current;
+    if (!vp || vp.isAnimating()) return;
+    solverClientRef.current?.warmUp();
+    userTouchedSessionRef.current = true;
+
+    const scramble = generateScramble(20);
+    const fresh = createFreshSession(scramble);
+    sessionRef.current = fresh;
+    setSession(fresh);
+    setHintMove(null);
+    solveStartPerfRef.current = null;
+
+    vp.resetCube(createSolvedCube());
+    vp.enqueueMoves(scramble, 0.065, { source: "program", intent: "silent" });
+  }, [stopReplay]);
+
+  const handleHint = useCallback(async () => {
+    const vp = viewportRef.current;
+    const solver = solverClientRef.current;
+    if (!vp || !solver || vp.isAnimating()) return;
+    const state = vp.getCubeState();
+    const solveCheckMode = pictureModeRef.current ? "picture" : "color";
+    if (isSolved(state, solveCheckMode)) return;
+
+    const spinnerTimer = window.setTimeout(() => setHintBusy(true), 100);
+    try {
+      const result = await solver.solve(state, {
+        maxLength: 22,
+        timeoutMs: 2000,
+        solveCheckMode,
+      });
+      setHintMove(result.moves[0] ?? null);
+    } catch {
+      showToast("Could not compute hint");
+    } finally {
+      window.clearTimeout(spinnerTimer);
+      setHintBusy(false);
+    }
+  }, [showToast]);
+
+  const handleAutoSolve = useCallback(async () => {
+    stopReplay();
+    const vp = viewportRef.current;
+    const solver = solverClientRef.current;
+    if (!vp || !solver || vp.isAnimating()) return;
+    const state = vp.getCubeState();
+    const solveCheckMode =
+      pictureModeRef.current || themeHasImages(activeThemeRef.current) ? "picture" : "color";
+    if (isSolved(state, solveCheckMode)) return;
+
+    const spinnerTimer = window.setTimeout(() => setHintBusy(true), 100);
+    try {
+      const result = await solver.solve(state, {
+        maxLength: 22,
+        timeoutMs: 2000,
+        solveCheckMode,
+      });
+      if (result.moves.length > 0) {
+        autoSolvingRef.current = true;
+        solveStartPerfRef.current = null;
+        setHintMove(null);
+        setAnimating(true);
+        vp.enqueueMoves(result.moves, 0.12, { source: "program", intent: "autosolve" });
+      }
+    } catch {
+      autoSolvingRef.current = false;
+      showToast("Auto-solve timed out");
+    } finally {
+      window.clearTimeout(spinnerTimer);
+      setHintBusy(false);
+    }
+  }, [showToast, stopReplay]);
+
+  const handleRetry = useCallback(() => {
+    stopReplay();
+    solverClientRef.current?.cancel();
+    autoSolvingRef.current = false;
+    userTouchedSessionRef.current = true;
+    const cur = sessionRef.current;
+    const hasScramble = cur.scramble.length > 0;
+    const fresh = createFreshSession(hasScramble ? cur.scramble : []);
+    sessionRef.current = fresh;
+    setSession(fresh);
+    setHintMove(null);
+    solveStartPerfRef.current = null;
+    viewportRef.current?.resetCube(
+      hasScramble ? applyMoves(createSolvedCube(), cur.scramble) : createSolvedCube(),
+    );
+  }, [stopReplay]);
+
+  const handleReplayCurrent = useCallback(() => {
+    const cur = sessionRef.current;
+    if (cur.entries.length === 0) return;
+    stopReplay();
+    userTouchedSessionRef.current = true;
+    if (!viewerPrefsStore.get().showReplayBar) {
+      viewerPrefsStore.set({ ...viewerPrefsStore.get(), showReplayBar: true });
+    }
+    const rewound = stepCursor(cur, 0);
+    sessionRef.current = rewound;
+    setSession(rewound);
+    setHintMove(null);
+    viewportRef.current?.resetCube(applyMoves(createSolvedCube(), cur.scramble));
+    setReplayPlaying(true);
+  }, [stopReplay, viewerPrefsStore]);
+
+  const handleShare = useCallback(
+    async (target?: {
+      scramble: readonly Move[];
+      entries: readonly SolveSession["entries"][number][];
+      totalMs: number;
+      assisted: boolean;
+      theme?: CubeTheme;
+    }) => {
+      const src = target ?? sessionRef.current;
+      if (src.entries.length === 0 && src.scramble.length === 0) {
+        showToast("Scramble or solve first to share");
+        return;
+      }
+      const code = encodeSolveShare({
+        scramble: src.scramble,
+        entries: src.entries,
+        totalMs: src.totalMs,
+        assisted: src.assisted,
+        theme: target?.theme ?? activeThemeRef.current,
+      });
+      const url = `${window.location.origin}${window.location.pathname}?r=${code}`;
+      const payload = formatSolveSharePayload({
+        scramble: src.scramble,
+        entries: src.entries,
+        totalMs: src.totalMs,
+        assisted: src.assisted,
+        solved: target !== undefined || sessionRef.current.phase === "solved",
+        url,
+      });
+      const outcome = await invokeShare(payload);
+      if (outcome === "copied") {
+        showToast("Share link copied!");
+      } else if (outcome === "failed") {
+        window.history.replaceState(null, "", `?r=${code}`);
+        showToast("Share URL updated in address bar");
+      }
+    },
+    [invokeShare, showToast],
+  );
+
+  const handleReplayRecord = useCallback(
+    (rec: PersistedSolveRecord) => {
+      stopReplay();
+      userTouchedSessionRef.current = true;
+      if (!viewerPrefsStore.get().showReplayBar) {
+        viewerPrefsStore.set({ ...viewerPrefsStore.get(), showReplayBar: true });
+      }
+      const loaded: SolveSession = {
+        scramble: rec.scramble,
+        entries: rec.entries,
+        cursor: 0,
+        phase: "idle",
+        assisted: rec.assisted,
+        totalMs: rec.totalMs,
+      };
+      sessionRef.current = loaded;
+      setSession(loaded);
+      setHintMove(null);
+
+      viewportRef.current?.resetCube(applyMoves(createSolvedCube(), rec.scramble));
+      setReplayPlaying(true);
+    },
+    [stopReplay, viewerPrefsStore],
+  );
+
+  const handleClearShareError = useCallback(() => {
+    setShareError(null);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
+  const applyHintMove = useCallback((move: Move) => {
+    setHintMove(null);
+    viewportRef.current?.enqueueMove(move, 0.16, { source: "program", intent: "user" });
+  }, []);
+
+  const resetCamera = useCallback(() => {
+    viewportRef.current?.resetCamera();
+  }, []);
+
+  const deleteHistoryRecord = useCallback((rec: PersistedSolveRecord) => {
+    setHistory((prev) => prev.filter((item) => item.id !== rec.id));
+    if (rec.dbId !== undefined) {
+      void cubePersistence.deleteHistoryEntry(rec.dbId);
+    }
+  }, []);
+
+  const deleteUnreadableRecord = useCallback((id: number) => {
+    setUnreadableHistory((prev) => prev.filter((item) => item.id !== id));
+    void cubePersistence.deleteHistoryEntry(id);
+  }, []);
+
+  const clearHistoryRecords = useCallback(() => {
+    setHistory([]);
+    setUnreadableHistory([]);
+    void cubePersistence.clearHistory();
+  }, []);
+
+  const currentCubeState = useMemo(
+    () => computeSessionState(session.scramble, session.entries, session.cursor),
+    [session.scramble, session.entries, session.cursor],
+  );
+  const colorSolved = isSolved(currentCubeState, "color");
+  const currentlySolved = prefs.pictureMode
+    ? isSolved(currentCubeState, "picture")
+    : colorSolved;
+  const autoSolveAlreadySolved = isSolved(
+    currentCubeState,
+    prefs.pictureMode || themeHasImages(displayedTheme) ? "picture" : "color",
+  );
+  const needsCenterAlign = prefs.pictureMode && colorSolved && !currentlySolved;
+  const tps = computeTps(session.entries.length, session.totalMs);
+
+  const hasScramble = session.scramble.length > 0;
+  const canRedo = session.cursor < session.entries.length;
+  const canRetry =
+    session.cursor > 0 || session.entries.length > 0 || (!hasScramble && !currentlySolved);
+
+  return {
+    session,
+    history,
+    unreadableHistory,
+    storageAvailable,
+    shareError,
+    contextLost,
+    animating,
+    replayPlaying,
+    replayMode,
+    replaySpeed,
+    pausedNoticeMs,
+    hintMove,
+    hintBusy,
+    toast,
+    shareCopied,
+    currentlySolved,
+    autoSolveAlreadySolved,
+    needsCenterAlign,
+    tps,
+    hasScramble,
+    canRedo,
+    canRetry,
+    solveBannerKey: String(solveCount),
+    setReplayPlaying,
+    setReplayMode,
+    setReplaySpeed,
+    stepToCursor,
+    handleScramble,
+    handleHint,
+    handleAutoSolve,
+    handleRetry,
+    handleReplayCurrent,
+    handleShare,
+    handleReplayRecord,
+    handleClearShareError,
+    applyHintMove,
+    resetCamera,
+    deleteHistoryRecord,
+    deleteUnreadableRecord,
+    clearHistoryRecords,
+  };
+}
