@@ -12,16 +12,30 @@ describe("viewerPrefsStore", () => {
     store.set({
       cameraMode: "free-tumble",
       lightingMode: "unlit",
-      showFaceLabels: true,
       soundEnabled: true,
+      showActionBar: false,
+      showHintButton: false,
+      showSolveButton: false,
+      showSolvedBanner: false,
+      showReplayBar: true,
+      keyboardShortcuts: false,
+      pictureMode: true,
+      showControlTips: false,
     });
 
     const reloaded = createViewerPrefsStore(storage);
     expect(reloaded.get()).toEqual({
       cameraMode: "free-tumble",
       lightingMode: "unlit",
-      showFaceLabels: true,
       soundEnabled: true,
+      showActionBar: false,
+      showHintButton: false,
+      showSolveButton: false,
+      showSolvedBanner: false,
+      showReplayBar: true,
+      keyboardShortcuts: false,
+      pictureMode: true,
+      showControlTips: false,
     });
   });
 
@@ -33,6 +47,8 @@ describe("viewerPrefsStore", () => {
         cameraMode: "invalid-mode",
         lightingMode: "glossy",
         showFaceLabels: "yes",
+        showReplayBar: true,
+        keyboardShortcuts: "nope",
       }),
     );
 
@@ -40,8 +56,15 @@ describe("viewerPrefsStore", () => {
     expect(store.get()).toEqual({
       cameraMode: "orbit",
       lightingMode: "glossy",
-      showFaceLabels: false,
       soundEnabled: false,
+      showActionBar: true,
+      showHintButton: true,
+      showSolveButton: true,
+      showSolvedBanner: true,
+      showReplayBar: true,
+      keyboardShortcuts: true,
+      pictureMode: false,
+      showControlTips: true,
     });
   });
 });

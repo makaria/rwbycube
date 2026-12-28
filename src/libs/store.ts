@@ -46,6 +46,7 @@ export interface JsonStoreOptions<T> {
   fallback: () => T;
   parse?: (raw: unknown) => T | null;
   storage?: StorageLike | null;
+  onParseError?: (error: unknown) => void;
 }
 
 /**
@@ -64,11 +65,16 @@ export function createJsonStore<T>(options: JsonStoreOptions<T>): JsonStore<T> {
       const parsed: unknown = JSON.parse(raw);
       if (options.parse) {
         const validated = options.parse(parsed);
-        return validated === null ? options.fallback() : validated;
+        if (validated === null) {
+          options.onParseError?.(new Error(`Validation failed for "${options.key}"`));
+          return options.fallback();
+        }
+        return validated;
       }
       return parsed as T;
-    } catch {
+    } catch (error) {
       // Keep raw storage untouched on malformed JSON so it can be inspected or recovered.
+      options.onParseError?.(error);
       return options.fallback();
     }
   };
