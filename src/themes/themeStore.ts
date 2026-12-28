@@ -1,3 +1,4 @@
+import { reportRestoreIssue } from "../libs/restoreNotice.ts";
 import { createJsonStore, type JsonStore, type StorageLike } from "../libs/store.ts";
 import { BUILT_IN_THEMES, RWBY_DEFAULT_THEME } from "./presets.ts";
 import {
@@ -18,7 +19,7 @@ interface PersistedThemeState {
 
 const DEFAULT_STORAGE_KEY = "rwbycube:themes:v1";
 
-function cloneTheme(theme: CubeTheme): CubeTheme {
+export function cloneTheme(theme: CubeTheme): CubeTheme {
   const faces = {} as Record<CubeFace, CubeFaceTheme>;
   for (const face of CUBE_FACES) {
     const f = theme.faces[face];
@@ -41,29 +42,45 @@ function cloneTheme(theme: CubeTheme): CubeTheme {
 }
 
 /**
+ * Parses a 3- or 6-digit hex color string into `[r, g, b]` (`0..255`), or `null` if invalid.
+ */
+export function parseHexRgb(hex: string): [number, number, number] | null {
+  const cleaned = hex.trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
+    return [
+      parseInt(cleaned[0] + cleaned[0], 16),
+      parseInt(cleaned[1] + cleaned[1], 16),
+      parseInt(cleaned[2] + cleaned[2], 16),
+    ];
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return [
+      parseInt(cleaned.slice(0, 2), 16),
+      parseInt(cleaned.slice(2, 4), 16),
+      parseInt(cleaned.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+/**
+ * Relative perceived brightness (`0..1`) for contrast comparisons.
+ */
+export function hexLuminance(hex: string): number {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return 0;
+  return (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+}
+
+/**
  * Convert a 3- or 6-digit hex color string to an `rgba(r, g, b, a)` string.
  * Returns null if the input is not a valid hex color.
  */
 export function hexToRgba(hex: string, alpha = 1): string | null {
-  const cleaned = hex.trim().replace(/^#/, "");
-  let r: number;
-  let g: number;
-  let b: number;
-
-  if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
-    r = parseInt(cleaned[0] + cleaned[0], 16);
-    g = parseInt(cleaned[1] + cleaned[1], 16);
-    b = parseInt(cleaned[2] + cleaned[2], 16);
-  } else if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
-    r = parseInt(cleaned.slice(0, 2), 16);
-    g = parseInt(cleaned.slice(2, 4), 16);
-    b = parseInt(cleaned.slice(4, 6), 16);
-  } else {
-    return null;
-  }
-
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return null;
   const clampedAlpha = Math.max(0, Math.min(1, alpha));
-  return `rgba(${r}, ${g}, ${b}, ${clampedAlpha})`;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${clampedAlpha})`;
 }
 
 /**
@@ -106,6 +123,21 @@ export function isValidCubeTheme(value: unknown): value is CubeTheme {
   const candidate = value as Partial<CubeTheme>;
   if (typeof candidate.id !== "string" || !candidate.id.trim()) return false;
   if (typeof candidate.name !== "string" || !candidate.name.trim()) return false;
+  if (
+    candidate.stickerGap !== undefined &&
+    (typeof candidate.stickerGap !== "number" ||
+      !Number.isFinite(candidate.stickerGap) ||
+      candidate.stickerGap < 0 ||
+      candidate.stickerGap > 1)
+  ) {
+    return false;
+  }
+  if (candidate.showFaceLabels !== undefined && typeof candidate.showFaceLabels !== "boolean") {
+    return false;
+  }
+  if (candidate.autoAlignCenters !== undefined && typeof candidate.autoAlignCenters !== "boolean") {
+    return false;
+  }
   if (!candidate.faces || typeof candidate.faces !== "object") return false;
 
   for (const face of CUBE_FACES) {
@@ -122,6 +154,13 @@ export function isValidCubeTheme(value: unknown): value is CubeTheme {
   }
 
   return true;
+}
+
+/**
+ * Returns true if any face in `theme` has an image configured.
+ */
+export function themeHasImages(theme: CubeTheme): boolean {
+  return CUBE_FACES.some((face) => Boolean(theme.faces[face].image?.src));
 }
 
 function parsePersistedThemeState(raw: unknown): PersistedThemeState | null {
@@ -155,6 +194,7 @@ export class ThemeStore {
       storage: options?.storage,
       fallback: () => ({ activeThemeId: RWBY_DEFAULT_THEME.id, customThemes: [] }),
       parse: parsePersistedThemeState,
+      onParseError: () => reportRestoreIssue("themes"),
     });
   }
 

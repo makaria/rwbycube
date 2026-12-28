@@ -89,24 +89,6 @@ export const RWBY_DEFAULT_THEME: CubeTheme = {
 };
 
 /**
- * Alternate RWBY cube theme swapping Ozpin for Salem (Grimm Violet).
- */
-export const RWBY_SALEM_THEME: CubeTheme = {
-  id: "rwby-salem",
-  name: "RWBY (Cinder & Salem)",
-  description:
-    "Team RWBY paired as Red vs White and Black vs Yellow, with Cinder (Ember Orange) and Salem (Grimm Violet).",
-  builtIn: true,
-  faces: {
-    ...RWBY_DEFAULT_THEME.faces,
-    D: toFaceTheme("D", rwbyThemeJson.extraCharacters.salem),
-  },
-  meta: {
-    tags: ["rwby", "villains", "characters"],
-  },
-};
-
-/**
  * Classic speedcube color scheme for comparison or fallback.
  */
 export const CLASSIC_CUBE_THEME: CubeTheme = {
@@ -132,6 +114,8 @@ export const RWBY_CHIBI_THEME: CubeTheme = {
   name: "RWBY Chibi (3×3 Picture)",
   description: "Full-face 3×3 character emblems & portraits where center orientation matters.",
   builtIn: true,
+  stickerGap: 0.2,
+  autoAlignCenters: true,
   faces: {
     R: {
       ...RWBY_DEFAULT_THEME.faces.R,
@@ -165,7 +149,6 @@ export const RWBY_CHIBI_THEME: CubeTheme = {
 
 export const BUILT_IN_THEMES: readonly CubeTheme[] = [
   RWBY_DEFAULT_THEME,
-  RWBY_SALEM_THEME,
   RWBY_CHIBI_THEME,
   CLASSIC_CUBE_THEME,
 ] as const;

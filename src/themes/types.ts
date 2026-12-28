@@ -1,19 +1,6 @@
-/**
- * Standard 3x3 magic cube face identifiers.
- * Opposite pairs: U/D, F/B, R/L.
- */
-export type CubeFace = "U" | "D" | "F" | "B" | "R" | "L";
+import { CUBE_FACES, OPPOSITE_FACE, type CubeFace } from "../engine/types.ts";
 
-export const CUBE_FACES: readonly CubeFace[] = ["U", "D", "F", "B", "R", "L"] as const;
-
-export const OPPOSITE_FACE: Readonly<Record<CubeFace, CubeFace>> = {
-  U: "D",
-  D: "U",
-  F: "B",
-  B: "F",
-  R: "L",
-  L: "R",
-};
+export { CUBE_FACES, OPPOSITE_FACE, type CubeFace };
 
 export type ImageFit = "cover" | "contain" | "fill";
 export type FaceImageLayout = "full-face" | "tile";
@@ -53,6 +40,12 @@ export interface CubeTheme {
   description?: string;
   /** Whether this theme is built-in (read-only) vs user-created */
   builtIn?: boolean;
+  /** Gap between cubie cells: 0 = seamless (full-bleed), 1 = standard speedcube gap (default). */
+  stickerGap?: number;
+  /** Show face notation & character names on stickers. */
+  showFaceLabels?: boolean;
+  /** Smoothly rotate twisted center tiles upright after a Standard-mode solve. */
+  autoAlignCenters?: boolean;
   faces: Record<CubeFace, CubeFaceTheme>;
   /** Optional metadata for custom packs (e.g., author, version, tags) */
   meta?: {

@@ -17,7 +17,6 @@ export {
   RWBY_CHARACTER_COLORS,
   RWBY_CHIBI_THEME,
   RWBY_DEFAULT_THEME,
-  RWBY_SALEM_THEME,
 } from "./presets.ts";
 
 export {
@@ -25,5 +24,6 @@ export {
   applyThemeOverrides,
   hexToRgba,
   isValidCubeTheme,
+  themeHasImages,
   type StorageLike,
 } from "./themeStore.ts";

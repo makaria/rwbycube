@@ -3,10 +3,11 @@ import rwbyThemeJson from "../../themes/rwby.theme.json" with { type: "json" };
 import { createMemoryStorage } from "../libs/store.ts";
 import {
   RWBY_CHARACTER_COLORS,
+  RWBY_CHIBI_THEME,
   RWBY_DEFAULT_THEME,
-  RWBY_SALEM_THEME,
   ThemeStore,
   hexToRgba,
+  themeHasImages,
 } from "./index.ts";
 
 describe("RWBY theme presets", () => {
@@ -16,9 +17,12 @@ describe("RWBY theme presets", () => {
     expect(RWBY_DEFAULT_THEME.faces.U.color).toBe(rwbyThemeJson.faces.U.color);
     expect(RWBY_DEFAULT_THEME.faces.D.label).toBe("Ozpin");
 
-    expect(RWBY_SALEM_THEME.faces.D.label).toBe("Salem");
-    expect(RWBY_SALEM_THEME.faces.D.color).toBe(rwbyThemeJson.extraCharacters.salem.color);
+    expect(RWBY_CHARACTER_COLORS.salem.label).toBe("Salem");
+    expect(RWBY_CHARACTER_COLORS.salem.color).toBe(rwbyThemeJson.extraCharacters.salem.color);
     expect(RWBY_CHARACTER_COLORS.cinder.color).toBe(rwbyThemeJson.faces.U.color);
+
+    expect(themeHasImages(RWBY_DEFAULT_THEME)).toBe(false);
+    expect(themeHasImages(RWBY_CHIBI_THEME)).toBe(true);
   });
 
   it("converts 3-digit and 6-digit hex colors to rgba", () => {
@@ -34,17 +38,18 @@ describe("ThemeStore", () => {
     const store = new ThemeStore({ storage });
 
     expect(store.getActiveTheme().id).toBe(RWBY_DEFAULT_THEME.id);
-    expect(store.listThemes()).toHaveLength(4);
+    expect(store.listThemes()).toHaveLength(3);
 
     const listener = vi.fn();
     const unsub = store.subscribe(listener);
 
-    const chibi = store.createCustomThemeFrom(RWBY_SALEM_THEME.id, {
+    const chibi = store.createCustomThemeFrom(RWBY_DEFAULT_THEME.id, {
       id: "my-rwby-chibi",
       name: "My RWBY Chibi Pack",
       overrides: {
         R: { image: { src: "/assets/chibi/ruby.png", alt: "Chibi Ruby", fit: "cover" } },
         U: { color: "#FF5500" },
+        D: { label: RWBY_CHARACTER_COLORS.salem.label, color: RWBY_CHARACTER_COLORS.salem.color },
       },
     });
 
