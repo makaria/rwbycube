@@ -266,37 +266,45 @@ export class CubeMaterialBank {
     onTextureReady?: () => void,
     labelOverlay?: { face: CubeFace; label: string },
   ): void {
-    this.loader.load(url, (loadedTex) => {
-      if (generation !== this.faceGeneration.get(face)) {
-        loadedTex.dispose();
-        return;
-      }
+    this.loader.load(
+      url,
+      (loadedTex) => {
+        if (generation !== this.faceGeneration.get(face)) {
+          loadedTex.dispose();
+          return;
+        }
 
-      const composited = compositeImageOverColor(
-        loadedTex.image as DrawableImage | undefined,
-        bgHex,
-        this.maxAnisotropy,
-        labelOverlay,
-      );
+        const composited = compositeImageOverColor(
+          loadedTex.image as DrawableImage | undefined,
+          bgHex,
+          this.maxAnisotropy,
+          labelOverlay,
+        );
 
-      let finalTex: THREE.Texture;
-      if (composited) {
-        loadedTex.dispose();
-        finalTex = composited;
-      } else {
-        loadedTex.colorSpace = THREE.SRGBColorSpace;
-        loadedTex.anisotropy = this.maxAnisotropy;
-        finalTex = loadedTex;
-      }
+        let finalTex: THREE.Texture;
+        if (composited) {
+          loadedTex.dispose();
+          finalTex = composited;
+        } else {
+          loadedTex.colorSpace = THREE.SRGBColorSpace;
+          loadedTex.anisotropy = this.maxAnisotropy;
+          finalTex = loadedTex;
+        }
 
-      const prevTex = this.loadedTextures.get(face);
-      if (prevTex && prevTex !== finalTex) {
-        prevTex.dispose();
-      }
-      this.setFaceAppearance(face, 0xffffff, finalTex);
-      this.loadedTextures.set(face, finalTex);
-      onTextureReady?.();
-    });
+        const prevTex = this.loadedTextures.get(face);
+        if (prevTex && prevTex !== finalTex) {
+          prevTex.dispose();
+        }
+        this.setFaceAppearance(face, 0xffffff, finalTex);
+        this.loadedTextures.set(face, finalTex);
+        onTextureReady?.();
+      },
+      undefined,
+      () => {
+        if (generation !== this.faceGeneration.get(face)) return;
+        console.warn(`[CubeMaterialBank] Failed to load texture for face ${face}`);
+      },
+    );
   }
 
   applyTheme(theme: CubeTheme, onTextureReady?: () => void): void {

@@ -51,13 +51,17 @@ Comprehensive reference for building a smooth, leak-free, 60fps Three.js game (t
 
 - **Cap Device Pixel Ratio (DPR) at `2`**:
   - `renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))` — 3× phones render 9× pixels with negligible visual gain.
-- **Use `ResizeObserver` + `setSize(w, h, false)`**:
-  - When CSS already sizes the canvas (`width: 100%; height: 100%`), pass `updateStyle = false` so Three.js only resizes the WebGL drawing buffer and avoids CSS resize loops.
+- **Use `ResizeObserver` (`device-pixel-content-box`) + `setSize(bufferW, bufferH, false)`**:
+  - Observe with `{ box: "device-pixel-content-box" }` (with fallback to default `contentRect * dpr`) and pass exact integer device-pixel dimensions via `computeDrawingBufferSize()` with `renderer.setPixelRatio(1)` and `updateStyle = false` so Three.js avoids fractional-DPR rounding artifacts and CSS resize loops.
 - **Frame against `min(vFOV, hFOV)` and preserve zoom across resizes**:
   - `PerspectiveCamera.fov` locks *vertical* FOV, which clips wide objects on tall portrait phones (`375×812`). Compute camera distance from `Math.min(vFov, hFov) / 2` against the object’s bounding sphere radius (`computeIdealCameraDistance`).
   - On `ResizeObserver`, `orientationchange`, or `visualViewport.resize` (including toggling the desktop sidebar), scale camera distance proportionally via `computeRescaledCameraDistance` and `cameraController.syncAfterResize()` so the player's relative zoom stays consistent.
-- **Handle WebGL context loss**:
-  - Listen for `webglcontextlost` (`event.preventDefault()`, pause `rAF`, show status) and `webglcontextrestored` (rebuild/re-render). Because canonical state lives in `src/engine/`, zero game progress is lost.
+- **Use `powerPreference: "default"` for lightweight scenes**:
+  - Avoid waking discrete GPUs on dual-GPU laptops when a demand-driven scene of ~81 meshes runs comfortably on integrated graphics.
+- **Handle WebGL context loss, restoration, and creation failures**:
+  - Listen for `webglcontextlost` (`event.preventDefault()`, set a `contextLost` guard to keep `requestRender()` / `renderFrame()` paused, cancel `rAF`, show status) and `webglcontextrestored` (clear the guard, call `lighting.rebakeEnvironment()` to re-render the GPU-only PMREM `WebGLRenderTarget`, and re-render). Because canonical state lives in `src/engine/`, zero game progress is lost.
+  - Wrap `CubeViewport.create()` in `try/catch` and surface an accessible fallback UI if WebGL 2 context creation fails.
+  - On permanent teardown (`dispose()`), call `renderer.forceContextLoss()` after removing listeners and calling `renderer.dispose()` (never in an `unload` handler) to release GPU contexts eagerly.
 - **Mobile touch hygiene**:
   - Set `touch-action: none` on the canvas (`touch-none` in Tailwind) so swiping never scrolls or pull-to-refreshes the page.
   - Track `activePointerId` and handle `pointercancel`; abort pending slice drags if a second finger touches down (pinch-zoom).
@@ -126,7 +130,8 @@ Comprehensive reference for building a smooth, leak-free, 60fps Three.js game (t
 
 ## 9. Textures, VRAM Disposal & Leak Auditing
 
-- **Explicitly `.dispose()` everything**: JS garbage collection does **not** free GPU buffers. On unmount or theme change, dispose geometries, materials, textures, PMREM `WebGLRenderTarget`s, controls, and `renderer`.
+- **Explicitly `.dispose()` everything**: JS garbage collection does **not** free GPU buffers. On unmount or theme change, dispose geometries, materials, textures, PMREM `WebGLRenderTarget`s, controls, and `renderer` (plus `renderer.forceContextLoss()` on permanent teardown).
+- **Use `THREE.DynamicDrawUsage` for animated attributes**: Mark per-frame updated buffers (such as `SolveBurstEffect` particle positions) with `DynamicDrawUsage` instead of the default `StaticDrawUsage`.
 - **Cache per-face signatures & guard async loads**:
   - Skip rebuilding/disposing a face’s texture when `${color}|${imageSrc}|${label}` hasn’t changed.
   - Increment a `themeGeneration` counter so if an async `TextureLoader` callback finishes after a newer theme was selected, the stale texture is immediately `.dispose()`d instead of leaking.

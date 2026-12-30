@@ -1,8 +1,10 @@
 export {
   CubeViewport,
+  computeDrawingBufferSize,
   computeIdealCameraDistance,
   computeRescaledCameraDistance,
   type CubeViewportOptions,
+  type DevicePixelBoxSize,
 } from "./CubeViewport.ts";
 export { SliceAnimator, type CommitMeta, type MoveIntent } from "./sliceAnimator.ts";
 export { CubeCameraController, type CameraMode } from "./camera/cameraController.ts";

@@ -25,7 +25,9 @@ export class SolveBurstEffect {
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute("position", new THREE.BufferAttribute(this.positions, 3));
+    const positionAttr = new THREE.BufferAttribute(this.positions, 3);
+    positionAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute("position", positionAttr);
     this.geometry.setAttribute("color", new THREE.BufferAttribute(this.colors, 3));
 
     this.material = new THREE.PointsMaterial({

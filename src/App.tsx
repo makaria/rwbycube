@@ -55,6 +55,7 @@ export default function App() {
     storageAvailable,
     shareError,
     contextLost,
+    webglError,
     animating,
     replayPlaying,
     replayMode,
@@ -317,6 +318,25 @@ export default function App() {
                 className="rounded-md bg-red-600 px-2 py-0.5 text-white hover:bg-red-500"
               >
                 Start Fresh
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {webglError ? (
+          <div
+            role="alert"
+            className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center p-4"
+          >
+            <div className="flex max-w-sm flex-col items-center gap-3 rounded-2xl border border-black/10 bg-white/85 px-5 py-4 text-center shadow-lg backdrop-blur-md dark:border-white/15 dark:bg-zinc-900/85">
+              <p className="text-sm font-semibold">Could not initialize 3D WebGL 2 viewport</p>
+              <p className="text-xs opacity-70">{webglError}</p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="min-h-9 cursor-pointer rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-zinc-800 active:scale-95 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+              >
+                Reload Page
               </button>
             </div>
           </div>

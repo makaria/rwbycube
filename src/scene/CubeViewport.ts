@@ -42,6 +42,46 @@ const CAMERA_FAR = 100;
 export const MIN_CAMERA_ZOOM_RATIO = 0.55;
 export const MAX_CAMERA_ZOOM_RATIO = 2.1;
 
+export interface DevicePixelBoxSize {
+  readonly inlineSize: number;
+  readonly blockSize: number;
+}
+
+/**
+ * Computes CSS and drawing-buffer pixel dimensions, preferring exact
+ * `ResizeObserverEntry.devicePixelContentBoxSize` integers when available
+ * and capping effective DPR at `maxDpr`.
+ */
+export function computeDrawingBufferSize(
+  cssWidth: number,
+  cssHeight: number,
+  dpr: number,
+  devicePixelBox?: DevicePixelBoxSize | null,
+  maxDpr = 2,
+): { cssWidth: number; cssHeight: number; bufferWidth: number; bufferHeight: number } {
+  const safeCssW = Math.max(1, Math.round(cssWidth));
+  const safeCssH = Math.max(1, Math.round(cssHeight));
+  const rawDpr = dpr > 0 && Number.isFinite(dpr) ? dpr : 1;
+  const effectiveDpr = Math.min(rawDpr, maxDpr);
+
+  if (devicePixelBox && devicePixelBox.inlineSize > 0 && devicePixelBox.blockSize > 0) {
+    const scale = rawDpr > maxDpr ? maxDpr / rawDpr : 1;
+    return {
+      cssWidth: safeCssW,
+      cssHeight: safeCssH,
+      bufferWidth: Math.max(1, Math.round(devicePixelBox.inlineSize * scale)),
+      bufferHeight: Math.max(1, Math.round(devicePixelBox.blockSize * scale)),
+    };
+  }
+
+  return {
+    cssWidth: safeCssW,
+    cssHeight: safeCssH,
+    bufferWidth: Math.max(1, Math.round(safeCssW * effectiveDpr)),
+    bufferHeight: Math.max(1, Math.round(safeCssH * effectiveDpr)),
+  };
+}
+
 /**
  * Computes the ideal camera distance for `width x height` so the cube fits comfortably
  * inside both vertical and horizontal FOVs with extra HUD clearance on short viewports.
@@ -133,12 +173,14 @@ export class CubeViewport {
   private idealDistance = 8.2;
   private lastWidth = 0;
   private lastHeight = 0;
-  private lastDpr = 1;
+  private lastBufferWidth = 0;
+  private lastBufferHeight = 0;
   private currentOverlayInsetPx = 0;
   private targetOverlayInsetPx = 0;
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private needsRender = true;
+  private contextLost = false;
   private disposed = false;
 
   private resetTween: {
@@ -166,16 +208,17 @@ export class CubeViewport {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
-      powerPreference: "high-performance",
+      powerPreference: "default",
     });
     // sRGB + NeutralToneMapping preserves exact RWBY palette colors without shifting yellows/whites.
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping =
       lightingMode === "unlit" ? THREE.NoToneMapping : THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    // Cap DPR at 2 so 3x mobile displays don't render 9x pixels unnecessarily.
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(width, height, false);
+    // Set drawing-buffer dimensions explicitly in integer device pixels (DPR capped at 2).
+    const initialSize = computeDrawingBufferSize(width, height, window.devicePixelRatio || 1);
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(initialSize.bufferWidth, initialSize.bufferHeight, false);
     this.renderer.domElement.style.display = "block";
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
@@ -220,10 +263,11 @@ export class CubeViewport {
       requestRender: this.requestRender,
     });
 
-    this.lastWidth = width;
-    this.lastHeight = height;
-    this.lastDpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.updateResponsiveFraming(width, height);
+    this.lastWidth = initialSize.cssWidth;
+    this.lastHeight = initialSize.cssHeight;
+    this.lastBufferWidth = initialSize.bufferWidth;
+    this.lastBufferHeight = initialSize.bufferHeight;
+    this.updateResponsiveFraming(initialSize.cssWidth, initialSize.cssHeight);
     this.camera.position.copy(DEFAULT_CAMERA_DIR).multiplyScalar(this.idealDistance);
     this.camera.lookAt(ORIGIN);
     this.cameraController.update();
@@ -235,9 +279,14 @@ export class CubeViewport {
     this.resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
-      this.resize(entry.contentRect.width, entry.contentRect.height);
+      const devBox = entry.devicePixelContentBoxSize?.[0] ?? null;
+      this.resize(entry.contentRect.width, entry.contentRect.height, devBox);
     });
-    this.resizeObserver.observe(container);
+    try {
+      this.resizeObserver.observe(container, { box: "device-pixel-content-box" });
+    } catch {
+      this.resizeObserver.observe(container);
+    }
 
     window.addEventListener("resize", this.handleViewportResize);
     window.addEventListener("orientationchange", this.handleViewportResize);
@@ -260,31 +309,35 @@ export class CubeViewport {
     if (isCancelled?.()) return null;
 
     const viewport = new CubeViewport(container, { ...options, deferStartup: true });
-
-    await yieldToMain();
-    if (isCancelled?.()) {
-      viewport.dispose();
-      return null;
-    }
-
-    viewport.lighting.warmEnvironment();
-
-    await yieldToMain();
-    if (isCancelled?.()) {
-      viewport.dispose();
-      return null;
-    }
-
-    if (typeof viewport.renderer.compileAsync === "function") {
-      await viewport.renderer.compileAsync(viewport.scene, viewport.camera);
+    try {
+      await yieldToMain();
       if (isCancelled?.()) {
         viewport.dispose();
         return null;
       }
-    }
 
-    viewport.requestRender();
-    return viewport;
+      viewport.lighting.warmEnvironment();
+
+      await yieldToMain();
+      if (isCancelled?.()) {
+        viewport.dispose();
+        return null;
+      }
+
+      if (typeof viewport.renderer.compileAsync === "function") {
+        await viewport.renderer.compileAsync(viewport.scene, viewport.camera);
+        if (isCancelled?.()) {
+          viewport.dispose();
+          return null;
+        }
+      }
+
+      viewport.requestRender();
+      return viewport;
+    } catch (err) {
+      viewport.dispose();
+      throw err;
+    }
   }
 
   private applyCameraViewOffset(): void {
@@ -319,24 +372,37 @@ export class CubeViewport {
     );
   }
 
-  private resize(width: number, height: number): void {
+  private resize(
+    width: number,
+    height: number,
+    devicePixelBox: DevicePixelBoxSize | null = null,
+  ): void {
     if (this.disposed) return;
-    const safeW = Math.max(1, Math.round(width));
-    const safeH = Math.max(1, Math.round(height));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const { cssWidth, cssHeight, bufferWidth, bufferHeight } = computeDrawingBufferSize(
+      width,
+      height,
+      window.devicePixelRatio || 1,
+      devicePixelBox,
+    );
 
-    if (safeW === this.lastWidth && safeH === this.lastHeight && dpr === this.lastDpr) {
+    if (
+      cssWidth === this.lastWidth &&
+      cssHeight === this.lastHeight &&
+      bufferWidth === this.lastBufferWidth &&
+      bufferHeight === this.lastBufferHeight
+    ) {
       return;
     }
 
     const prevIdeal = this.idealDistance;
-    this.lastWidth = safeW;
-    this.lastHeight = safeH;
-    this.lastDpr = dpr;
+    this.lastWidth = cssWidth;
+    this.lastHeight = cssHeight;
+    this.lastBufferWidth = bufferWidth;
+    this.lastBufferHeight = bufferHeight;
 
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(safeW, safeH, false);
-    this.updateResponsiveFraming(safeW, safeH);
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(bufferWidth, bufferHeight, false);
+    this.updateResponsiveFraming(cssWidth, cssHeight);
 
     this.cameraController.getTarget(this.resizeTarget);
     this.resizeOffset.copy(this.camera.position).sub(this.resizeTarget);
@@ -377,6 +443,7 @@ export class CubeViewport {
 
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
+    this.contextLost = true;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -385,12 +452,15 @@ export class CubeViewport {
   };
 
   private readonly handleContextRestored = (): void => {
+    if (this.disposed) return;
+    this.contextLost = false;
+    this.lighting.rebakeEnvironment();
     this.onContextRestored?.();
     this.requestRender();
   };
 
   readonly requestRender = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
     this.needsRender = true;
     if (this.rafId === null) {
       this.lastFrameMs = performance.now();
@@ -400,7 +470,7 @@ export class CubeViewport {
 
   private readonly renderFrame = (nowMs: number): void => {
     this.rafId = null;
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
 
     // Clamp delta time to 50ms so switching browser tabs never causes a huge tween jump.
     const dt = Math.min((nowMs - this.lastFrameMs) / 1000, 0.05);
@@ -617,6 +687,9 @@ export class CubeViewport {
     this.materials.dispose();
     this.lighting.dispose();
     this.renderer.dispose();
+    if (!this.contextLost) {
+      this.renderer.forceContextLoss();
+    }
 
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

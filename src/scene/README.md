@@ -7,7 +7,7 @@ Standalone Three.js rendering layer (zero React imports). Reads canonical `CubeS
 | Path | Responsibility |
 | :--- | :--- |
 | `CubeViewport.ts` | Orchestrates `Scene`, `PerspectiveCamera`, `WebGLRenderer`, camera/lighting modes, zoom-preserving resize framing, and demand-driven rendering. |
-| `CubeViewport.framing.test.ts` | Pure-Node Vitest suite for `computeIdealCameraDistance` and `computeRescaledCameraDistance`. |
+| `CubeViewport.framing.test.ts` | Pure-Node Vitest suite for `computeIdealCameraDistance`, `computeRescaledCameraDistance`, and `computeDrawingBufferSize`. |
 | `sliceAnimator.ts` | Queues slice turns with `MoveIntent` (`user \| silent \| autosolve`), rotates 9 cubies via `pivot.attach()`, runs `alignCentersSmoothly()`, and snaps zero-alloc to canonical `CubeState`. |
 | `sliceAnimator.test.ts` | Pure-Node Vitest suite for slice animation, `MoveIntent` propagation, and smooth center alignment. |
 | `camera/cameraController.ts` | Switches between `OrbitControls` (`"orbit"`, default) and lazily imported `ArcballControls` (`"free-tumble"`), restores `camera.up`, and runs `syncAfterResize()`. |
@@ -16,7 +16,8 @@ Standalone Three.js rendering layer (zero React imports). Reads canonical `CubeS
 | `interaction/dragController.ts` | Raycaster state machine (`IDLE → DRAG_PENDING → DRAG_SLICE`) with cached rect + 12-triangle hover box proxy. |
 | `interaction/dragMath.ts` | Projects 2D pointer drag deltas onto 3D face tangents to select slice axis and rotation sign. |
 | `interaction/dragMath.test.ts` | Pure-Node Vitest suite for raycast drag tangent projection. |
-| `solveBurst.ts` | Lightweight `THREE.Points` solve celebration burst colored with the active theme's 6 faces. |
+| `solveBurst.ts` | Lightweight `THREE.Points` solve celebration burst (`DynamicDrawUsage` positions) colored with the active theme's 6 faces. |
+| `solveBurst.test.ts` | Pure-Node Vitest suite for `SolveBurstEffect` usage hint, animation lifecycle, and disposal. |
 | `cube/cubeGeometry.ts` | Configurable `computeCubeGapMetrics()` + lazy 3×3 sliced UV geometries + spherical inner core + 26-cubie mesh hierarchy (`createCubeMeshRig`). |
 | `cube/cubeGeometry.test.ts` | Pure-Node Vitest suite verifying spherical core clearances and gap metrics. |
 | `cube/cubeMaterials.ts` | PBR (`MeshPhysicalMaterial`) + Unlit (`MeshBasicMaterial`) material bank, per-face async texture generations, transparent PNG compositing, 3×3 UV layouts, pill face-label overlays, and `.dispose()`. |
@@ -71,7 +72,8 @@ THREE.Scene
 ## Best-Practice Guardrails
 
 - **Zero React imports** inside `src/scene/` and **zero per-frame allocations** inside `renderFrame()`.
-- **Cap DPR `<= 2`**, **clamp `dt <= 0.05s`**, and pass `updateStyle = false` to `renderer.setSize(w, h, false)` with `ResizeObserver`.
+- **Cap DPR `<= 2`**, **clamp `dt <= 0.05s`**, use `powerPreference: "default"`, observe `device-pixel-content-box` via `computeDrawingBufferSize()` with `renderer.setPixelRatio(1)` and `setSize(bufferW, bufferH, false)`.
+- **Handle context lifecycle cleanly**: guard `requestRender()` / `renderFrame()` while lost, call `lighting.rebakeEnvironment()` on `webglcontextrestored`, surface WebGL creation errors in UI, and call `renderer.forceContextLoss()` on permanent `dispose()`.
 - **Cancel camera tweens on `"start"`** so user drags never fight `Reset View`.
 - **Cache per-face signatures** before rebuilding textures, and clamp `texture.anisotropy` to `renderer.capabilities.getMaxAnisotropy()`.
 - **Restore `camera.up.set(0, 1, 0)`** when switching from `free-tumble` back to `orbit` or resetting the camera.

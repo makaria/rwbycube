@@ -141,6 +141,7 @@ export function useCubeSession({
   );
   const [shareError, setShareError] = useState<string | null>(() => initialShare.error);
   const [contextLost, setContextLost] = useState(false);
+  const [webglError, setWebglError] = useState<string | null>(null);
   const [animating, setAnimating] = useState(false);
 
   const [replayPlaying, setReplayPlaying] = useState(false);
@@ -372,55 +373,65 @@ export function useCubeSession({
     frameId = requestAnimationFrame(() => {
       frameId = null;
       void (async () => {
-        const { CubeViewport: ViewportClass } = await import("../scene/index.ts");
-        if (cancelled) return;
+        try {
+          const { CubeViewport: ViewportClass } = await import("../scene/index.ts");
+          if (cancelled) return;
 
-        const initialPrefs = viewerPrefsStore.get();
-        const createdForSession = sessionRef.current;
-        const initialState = computeSessionState(
-          createdForSession.scramble,
-          createdForSession.entries,
-          createdForSession.cursor,
-        );
-
-        const viewport = await ViewportClass.create(
-          container,
-          {
-            theme: displayedThemeRef.current,
-            state: initialState,
-            cameraMode: initialPrefs.cameraMode,
-            lightingMode: initialPrefs.lightingMode,
-            onStateChange: (nextState, move, _anim, meta) => {
-              handleViewportCommit(nextState, move, meta);
-            },
-            onContextLost: () => setContextLost(true),
-            onContextRestored: () => setContextLost(false),
-          },
-          () => cancelled,
-        );
-
-        if (!viewport || cancelled) {
-          viewport?.dispose();
-          return;
-        }
-
-        mountedViewport = viewport;
-        viewportRef.current = viewport;
-        viewport.setHorizontalOverlayInset(overlayInsetPxRef.current);
-        viewport.setTheme(displayedThemeRef.current);
-
-        const latestPrefs = viewerPrefsStore.get();
-        viewport.setCameraMode(latestPrefs.cameraMode);
-        viewport.setLightingMode(latestPrefs.lightingMode);
-
-        if (sessionRef.current !== createdForSession) {
-          viewport.resetCube(
-            computeSessionState(
-              sessionRef.current.scramble,
-              sessionRef.current.entries,
-              sessionRef.current.cursor,
-            ),
+          const initialPrefs = viewerPrefsStore.get();
+          const createdForSession = sessionRef.current;
+          const initialState = computeSessionState(
+            createdForSession.scramble,
+            createdForSession.entries,
+            createdForSession.cursor,
           );
+
+          const viewport = await ViewportClass.create(
+            container,
+            {
+              theme: displayedThemeRef.current,
+              state: initialState,
+              cameraMode: initialPrefs.cameraMode,
+              lightingMode: initialPrefs.lightingMode,
+              onStateChange: (nextState, move, _anim, meta) => {
+                handleViewportCommit(nextState, move, meta);
+              },
+              onContextLost: () => setContextLost(true),
+              onContextRestored: () => setContextLost(false),
+            },
+            () => cancelled,
+          );
+
+          if (!viewport || cancelled) {
+            viewport?.dispose();
+            return;
+          }
+
+          mountedViewport = viewport;
+          viewportRef.current = viewport;
+          viewport.setHorizontalOverlayInset(overlayInsetPxRef.current);
+          viewport.setTheme(displayedThemeRef.current);
+
+          const latestPrefs = viewerPrefsStore.get();
+          viewport.setCameraMode(latestPrefs.cameraMode);
+          viewport.setLightingMode(latestPrefs.lightingMode);
+
+          if (sessionRef.current !== createdForSession) {
+            viewport.resetCube(
+              computeSessionState(
+                sessionRef.current.scramble,
+                sessionRef.current.entries,
+                sessionRef.current.cursor,
+              ),
+            );
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setWebglError(
+              err instanceof Error && err.message
+                ? err.message
+                : "WebGL 2 is unavailable in this browser.",
+            );
+          }
         }
       })();
     });
@@ -862,6 +873,7 @@ export function useCubeSession({
     storageAvailable,
     shareError,
     contextLost,
+    webglError,
     animating,
     replayPlaying,
     replayMode,

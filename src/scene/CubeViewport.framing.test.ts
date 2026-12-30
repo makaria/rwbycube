@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_CAMERA_ZOOM_RATIO,
   MIN_CAMERA_ZOOM_RATIO,
+  computeDrawingBufferSize,
   computeIdealCameraDistance,
   computeRescaledCameraDistance,
 } from "./CubeViewport.ts";
@@ -53,5 +54,59 @@ describe("scene/CubeViewport framing", () => {
     cam.clearViewOffset();
     const restored = new THREE.Vector3(0, 0, 0).project(cam);
     expect(restored.x).toBeCloseTo(0, 6);
+  });
+
+  it("uses exact devicePixelContentBoxSize integers at fractional DPR", () => {
+    expect(
+      computeDrawingBufferSize(1001, 701, 1.25, { inlineSize: 1251, blockSize: 876 }),
+    ).toEqual({
+      cssWidth: 1001,
+      cssHeight: 701,
+      bufferWidth: 1251,
+      bufferHeight: 876,
+    });
+
+    expect(
+      computeDrawingBufferSize(501, 333, 1.5, { inlineSize: 752, blockSize: 500 }),
+    ).toEqual({
+      cssWidth: 501,
+      cssHeight: 333,
+      bufferWidth: 752,
+      bufferHeight: 500,
+    });
+  });
+
+  it("caps effective DPR at 2 with and without devicePixelBox", () => {
+    expect(
+      computeDrawingBufferSize(375, 812, 3, { inlineSize: 1125, blockSize: 2436 }),
+    ).toEqual({
+      cssWidth: 375,
+      cssHeight: 812,
+      bufferWidth: 750,
+      bufferHeight: 1624,
+    });
+
+    expect(computeDrawingBufferSize(375, 812, 3)).toEqual({
+      cssWidth: 375,
+      cssHeight: 812,
+      bufferWidth: 750,
+      bufferHeight: 1624,
+    });
+  });
+
+  it("falls back cleanly without devicePixelBox and clamps invalid dimensions", () => {
+    expect(computeDrawingBufferSize(0, -10, 0, null)).toEqual({
+      cssWidth: 1,
+      cssHeight: 1,
+      bufferWidth: 1,
+      bufferHeight: 1,
+    });
+
+    expect(computeDrawingBufferSize(400.4, 299.6, Number.NaN, undefined)).toEqual({
+      cssWidth: 400,
+      cssHeight: 300,
+      bufferWidth: 400,
+      bufferHeight: 300,
+    });
   });
 });

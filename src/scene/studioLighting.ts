@@ -5,6 +5,7 @@ export type LightingMode = "studio" | "glossy" | "unlit";
 
 export interface StudioLightingRig {
   warmEnvironment(): void;
+  rebakeEnvironment(): void;
   setMode(mode: LightingMode): void;
   dispose(): void;
 }
@@ -90,8 +91,19 @@ export function setupStudioLighting(
 
   applyMode(initialMode, !options?.deferEnvironmentBake);
 
+  const rebakeEnvironment = (): void => {
+    if (disposed) return;
+    envRenderTarget?.dispose();
+    envRenderTarget = null;
+    scene.environment = null;
+    if (currentMode !== "unlit") {
+      warmEnvironment();
+    }
+  };
+
   return {
     warmEnvironment,
+    rebakeEnvironment,
     setMode(mode: LightingMode) {
       applyMode(mode, true);
     },
