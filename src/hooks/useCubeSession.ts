@@ -34,7 +34,7 @@ import { formatSolveSharePayload } from "../libs/share.ts";
 import type { PersistedSolveRecord, UnreadableHistoryEntry } from "../libs/solveHistory.ts";
 import type { JsonStore } from "../libs/store.ts";
 import type { ViewerPrefs } from "../libs/viewerPrefs.ts";
-import { CubeViewport, type CommitMeta } from "../scene/index.ts";
+import type { CommitMeta, CubeViewport } from "../scene/index.ts";
 import {
   CUBE_FACES,
   RWBY_DEFAULT_THEME,
@@ -104,7 +104,7 @@ function readInitialShareFromUrl(themeStore: ThemeStore): {
 }
 
 export interface UseCubeSessionOptions {
-  stageRef: RefObject<HTMLDivElement | null>;
+  stageRef: RefObject<HTMLElement | null>;
   timerSpanRef: RefObject<HTMLSpanElement | null>;
   themeStore: ThemeStore;
   viewerPrefsStore: JsonStore<ViewerPrefs>;
@@ -159,6 +159,10 @@ export function useCubeSession({
   sessionRef.current = session;
   const activeThemeRef = useRef(activeTheme);
   activeThemeRef.current = activeTheme;
+  const displayedThemeRef = useRef(displayedTheme);
+  displayedThemeRef.current = displayedTheme;
+  const overlayInsetPxRef = useRef(overlayInsetPx);
+  overlayInsetPxRef.current = overlayInsetPx;
   const soundEnabledRef = useRef(prefs.soundEnabled);
   soundEnabledRef.current = prefs.soundEnabled;
   const keyboardShortcutsRef = useRef(prefs.keyboardShortcuts);
@@ -353,41 +357,89 @@ export function useCubeSession({
     [showToast],
   );
 
-  // Mount Three.js viewport and persistent solver worker once
+  // Mount Three.js viewport asynchronously after first paint and persistent solver worker once
   useEffect(() => {
     const container = stageRef.current;
     if (!container) return;
 
-    const initialPrefs = viewerPrefsStore.get();
-    const initialState = computeSessionState(
-      sessionRef.current.scramble,
-      sessionRef.current.entries,
-      sessionRef.current.cursor,
-    );
-
-    const viewport = new CubeViewport(container, {
-      theme: activeThemeRef.current,
-      state: initialState,
-      cameraMode: initialPrefs.cameraMode,
-      lightingMode: initialPrefs.lightingMode,
-      onStateChange: (nextState, move, _anim, meta) => {
-        handleViewportCommit(nextState, move, meta);
-      },
-      onContextLost: () => setContextLost(true),
-      onContextRestored: () => setContextLost(false),
-    });
-    viewportRef.current = viewport;
+    let cancelled = false;
+    let frameId: number | null = null;
+    let mountedViewport: CubeViewport | null = null;
 
     const solver = new SolverClient();
     solverClientRef.current = solver;
 
+    frameId = requestAnimationFrame(() => {
+      frameId = null;
+      void (async () => {
+        const { CubeViewport: ViewportClass } = await import("../scene/index.ts");
+        if (cancelled) return;
+
+        const initialPrefs = viewerPrefsStore.get();
+        const createdForSession = sessionRef.current;
+        const initialState = computeSessionState(
+          createdForSession.scramble,
+          createdForSession.entries,
+          createdForSession.cursor,
+        );
+
+        const viewport = await ViewportClass.create(
+          container,
+          {
+            theme: displayedThemeRef.current,
+            state: initialState,
+            cameraMode: initialPrefs.cameraMode,
+            lightingMode: initialPrefs.lightingMode,
+            onStateChange: (nextState, move, _anim, meta) => {
+              handleViewportCommit(nextState, move, meta);
+            },
+            onContextLost: () => setContextLost(true),
+            onContextRestored: () => setContextLost(false),
+          },
+          () => cancelled,
+        );
+
+        if (!viewport || cancelled) {
+          viewport?.dispose();
+          return;
+        }
+
+        mountedViewport = viewport;
+        viewportRef.current = viewport;
+        viewport.setHorizontalOverlayInset(overlayInsetPxRef.current);
+        viewport.setTheme(displayedThemeRef.current);
+
+        const latestPrefs = viewerPrefsStore.get();
+        viewport.setCameraMode(latestPrefs.cameraMode);
+        viewport.setLightingMode(latestPrefs.lightingMode);
+
+        if (sessionRef.current !== createdForSession) {
+          viewport.resetCube(
+            computeSessionState(
+              sessionRef.current.scramble,
+              sessionRef.current.entries,
+              sessionRef.current.cursor,
+            ),
+          );
+        }
+      })();
+    });
+
     return () => {
+      cancelled = true;
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId);
+        frameId = null;
+      }
       if (replayTimerRef.current !== null) {
         clearTimeout(replayTimerRef.current);
       }
       solver.dispose();
       solverClientRef.current = null;
-      viewport.dispose();
+      if (mountedViewport) {
+        mountedViewport.dispose();
+        mountedViewport = null;
+      }
       viewportRef.current = null;
     };
   }, [stageRef, viewerPrefsStore, handleViewportCommit]);

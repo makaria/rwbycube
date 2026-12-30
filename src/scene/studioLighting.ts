@@ -4,8 +4,13 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 export type LightingMode = "studio" | "glossy" | "unlit";
 
 export interface StudioLightingRig {
+  warmEnvironment(): void;
   setMode(mode: LightingMode): void;
   dispose(): void;
+}
+
+export interface StudioLightingOptions {
+  deferEnvironmentBake?: boolean;
 }
 
 /**
@@ -16,13 +21,11 @@ export function setupStudioLighting(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
   initialMode: LightingMode = "studio",
+  options?: StudioLightingOptions,
 ): StudioLightingRig {
-  // Bake studio environment once with 0.04 blur sigma, then dispose temporary scene/generator immediately.
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const roomEnv = new RoomEnvironment();
-  const envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
-  roomEnv.dispose();
-  pmrem.dispose();
+  let envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  let currentMode: LightingMode = initialMode;
+  let disposed = false;
 
   const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.75);
   const keyLight = new THREE.DirectionalLight(0xffffff, 0.65);
@@ -33,7 +36,31 @@ export function setupStudioLighting(
 
   scene.add(hemiLight, keyLight, fillLight);
 
-  const setMode = (mode: LightingMode): void => {
+  const applyEnvironmentIntensity = (mode: LightingMode): void => {
+    if (!envRenderTarget || mode === "unlit") {
+      scene.environment = null;
+      return;
+    }
+    scene.environment = envRenderTarget.texture;
+    scene.environmentIntensity = mode === "glossy" ? 1.0 : 0.65;
+  };
+
+  const warmEnvironment = (): void => {
+    if (disposed || envRenderTarget !== null || currentMode === "unlit") {
+      return;
+    }
+    // Bake studio environment once at 64px (16x fewer pixels than 256px) with 0.04 blur sigma,
+    // then dispose temporary scene/generator immediately.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    envRenderTarget = pmrem.fromScene(roomEnv, 0.04, 0.1, 100, { size: 64 });
+    roomEnv.dispose();
+    pmrem.dispose();
+    applyEnvironmentIntensity(currentMode);
+  };
+
+  const applyMode = (mode: LightingMode, bakeIfNeeded: boolean): void => {
+    currentMode = mode;
     if (mode === "unlit") {
       scene.environment = null;
       hemiLight.intensity = 0;
@@ -42,9 +69,13 @@ export function setupStudioLighting(
       return;
     }
 
-    scene.environment = envRenderTarget.texture;
+    if (bakeIfNeeded) {
+      warmEnvironment();
+    } else {
+      applyEnvironmentIntensity(mode);
+    }
+
     if (mode === "glossy") {
-      scene.environmentIntensity = 1.0;
       hemiLight.intensity = 0.15;
       keyLight.intensity = 0.95;
       fillLight.intensity = 0.35;
@@ -52,20 +83,24 @@ export function setupStudioLighting(
     }
 
     // Balanced "studio" default: soft ambient lift avoids dark/muddy shaded faces.
-    scene.environmentIntensity = 0.65;
     hemiLight.intensity = 0.75;
     keyLight.intensity = 0.65;
     fillLight.intensity = 0.45;
   };
 
-  setMode(initialMode);
+  applyMode(initialMode, !options?.deferEnvironmentBake);
 
   return {
-    setMode,
+    warmEnvironment,
+    setMode(mode: LightingMode) {
+      applyMode(mode, true);
+    },
     dispose() {
+      disposed = true;
       scene.remove(hemiLight, keyLight, fillLight);
       scene.environment = null;
-      envRenderTarget.dispose();
+      envRenderTarget?.dispose();
+      envRenderTarget = null;
     },
   };
 }

@@ -1,0 +1,17 @@
+# RWBY Cube
+
+> Interactive 3D magic cube game built with React 19, TypeScript, Tailwind CSS v4, and Three.js, featuring a Kociemba + Supercube solver, move replay, URL sharing, and custom RWBY Chibi picture themes.
+
+## Features
+
+- **Interactive 3D Cube**: Direct face dragging and background orbiting with both upright orbit and free-tumble camera modes, plus switchable Studio, Glossy, and Unlit lighting modes.
+- **Kociemba + Supercube Solver**: Runs in a dedicated Web Worker to provide fast hints and auto-solve solutions for both color-solved and center-oriented picture-solved states.
+- **Replay & Sharing**: Records solve timelines with WCA-style timing, smart replay playback, speed controls, local solve history stored in IndexedDB, and shareable URLs.
+- **Themes**: Includes the default RWBY color theme, a built-in RWBY Chibi 3×3 picture theme, Classic speedcube colors, and a custom theme editor with uploaded face images.
+- **Controls**: Drag a face to twist, drag the background to orbit, double-click to reset view, use keys `U D L R F B` (`Shift` for counter-clockwise `'`), and `Ctrl/Cmd+Z` (`Shift` to redo) for undo/redo.
+
+## Links
+
+- [RWBY Cube App](/): Play the interactive 3D magic cube in the browser.
+- [Web App Manifest](/manifest.webmanifest): Progressive Web App metadata and icons.
+- [Agentic Resource Discovery](/.well-known/ard.json): Machine-readable ARD catalog.

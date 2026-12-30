@@ -23,6 +23,7 @@ export interface CubeViewportOptions {
   state: CubeState;
   cameraMode?: CameraMode;
   lightingMode?: LightingMode;
+  deferStartup?: boolean;
   onStateChange?: (
     state: CubeState,
     lastMove: Move | null,
@@ -84,6 +85,18 @@ export function computeRescaledCameraDistance(
 const DEFAULT_CAMERA_DIR = new THREE.Vector3(1, 0.85, 1.15).normalize();
 const ORIGIN = new THREE.Vector3(0, 0, 0);
 const UP_VECTOR = new THREE.Vector3(0, 1, 0);
+
+function yieldToMain(): Promise<void> {
+  if (typeof window !== "undefined") {
+    const win = window as Window & { scheduler?: { yield?: () => Promise<void> } };
+    if (win.scheduler && typeof win.scheduler.yield === "function") {
+      return win.scheduler.yield();
+    }
+  }
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
 
 /**
  * Standalone Three.js viewport for rendering and animating the 3x3x3 magic cube.
@@ -168,7 +181,9 @@ export class CubeViewport {
     this.renderer.domElement.style.height = "100%";
     container.appendChild(this.renderer.domElement);
 
-    this.lighting = setupStudioLighting(this.scene, this.renderer, lightingMode);
+    this.lighting = setupStudioLighting(this.scene, this.renderer, lightingMode, {
+      deferEnvironmentBake: options.deferStartup,
+    });
     this.materials = new CubeMaterialBank(options.theme, {
       maxAnisotropy: Math.min(4, this.renderer.capabilities.getMaxAnisotropy()),
       lightingMode,
@@ -228,7 +243,48 @@ export class CubeViewport {
     window.addEventListener("orientationchange", this.handleViewportResize);
     window.visualViewport?.addEventListener("resize", this.handleViewportResize);
 
-    this.requestRender();
+    if (!options.deferStartup) {
+      this.requestRender();
+    }
+  }
+
+  /**
+   * Staged async factory that yields between scene creation, PMREM baking, and shader
+   * compilation to keep the main thread responsive during startup.
+   */
+  static async create(
+    container: HTMLElement,
+    options: CubeViewportOptions,
+    isCancelled?: () => boolean,
+  ): Promise<CubeViewport | null> {
+    if (isCancelled?.()) return null;
+
+    const viewport = new CubeViewport(container, { ...options, deferStartup: true });
+
+    await yieldToMain();
+    if (isCancelled?.()) {
+      viewport.dispose();
+      return null;
+    }
+
+    viewport.lighting.warmEnvironment();
+
+    await yieldToMain();
+    if (isCancelled?.()) {
+      viewport.dispose();
+      return null;
+    }
+
+    if (typeof viewport.renderer.compileAsync === "function") {
+      await viewport.renderer.compileAsync(viewport.scene, viewport.camera);
+      if (isCancelled?.()) {
+        viewport.dispose();
+        return null;
+      }
+    }
+
+    viewport.requestRender();
+    return viewport;
   }
 
   private applyCameraViewOffset(): void {

@@ -47,7 +47,7 @@ export default function MobileBottomBar({
           type="button"
           aria-haspopup="dialog"
           aria-expanded={historyActive}
-          aria-controls="rwby-history-dialog"
+          aria-controls={historyActive ? "rwby-history-dialog" : undefined}
           onClick={onOpenHistory}
           className={`flex min-h-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1 text-[11px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 ${
             historyActive
@@ -75,7 +75,7 @@ export default function MobileBottomBar({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={themesActive}
-        aria-controls="rwby-themes-dialog"
+        aria-controls={themesActive ? "rwby-themes-dialog" : undefined}
         onClick={onOpenThemes}
         className={`flex min-h-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1 text-[11px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 ${
           themesActive
@@ -97,7 +97,7 @@ export default function MobileBottomBar({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={settingsActive}
-        aria-controls="rwby-settings-dialog"
+        aria-controls={settingsActive ? "rwby-settings-dialog" : undefined}
         onClick={onOpenSettings}
         className={`flex min-h-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1 text-[11px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 ${
           settingsActive

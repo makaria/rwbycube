@@ -8,6 +8,8 @@ const templatePath = path.join(rootDir, "scripts", "sw.template.js");
 
 function shouldExclude(relPosix) {
   if (relPosix === "sw.js" || relPosix === "pwa-version.json") return true;
+  if (relPosix === "robots.txt" || relPosix === "llms.txt") return true;
+  if (relPosix.startsWith(".well-known/")) return true;
   if (relPosix.startsWith(".vite/")) return true;
   if (relPosix.endsWith(".map")) return true;
   return false;

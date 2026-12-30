@@ -30,7 +30,7 @@ export default function App() {
   const [activePanel, setActivePanel] = useState<"themes" | "history" | "settings" | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const stageRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLElement | null>(null);
   const timerSpanRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
@@ -122,7 +122,7 @@ export default function App() {
   return (
     <div className="flex h-dvh w-full overflow-hidden select-none">
       <div className="relative h-full min-w-0 flex-1 overflow-hidden">
-        <div
+        <main
           ref={stageRef}
           className="h-full w-full touch-none"
           aria-label="Interactive 3D RWBY magic cube"
@@ -164,7 +164,7 @@ export default function App() {
               type="button"
               disabled={animating}
               onClick={handleScramble}
-              aria-label="Start a new scrambled game"
+              aria-label="New Game"
               title="New Game (Scramble)"
               className={`inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold shadow-sm backdrop-blur-md transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3 sm:text-sm ${
                 currentlySolved
@@ -184,7 +184,7 @@ export default function App() {
                 type="button"
                 disabled={!canRetry || animating}
                 onClick={handleRetry}
-                aria-label={hasScramble ? "Restart current scramble" : "Reset to solved cube"}
+                aria-label={hasScramble ? "Retry current scramble" : "Retry — reset to solved cube"}
                 title={hasScramble ? "Retry Scramble" : "Reset Cube"}
                 className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-black/10 bg-white/75 px-2 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md transition hover:bg-white/95 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:px-3 sm:text-sm dark:border-white/15 dark:bg-zinc-900/75 dark:hover:bg-zinc-800/90"
               >
@@ -207,7 +207,7 @@ export default function App() {
             <button
               type="button"
               onClick={resetCamera}
-              aria-label="Reset camera view"
+              aria-label="Reset View"
               title="Reset View"
               className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-black/10 bg-white/75 px-2 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md transition hover:bg-white/95 active:scale-95 sm:px-3 sm:text-sm dark:border-white/15 dark:bg-zinc-900/75 dark:hover:bg-zinc-800/90"
             >
@@ -258,8 +258,8 @@ export default function App() {
               {storageAvailable ? (
                 <button
                   type="button"
-                  aria-pressed={activePanel === "history"}
-                  aria-controls="rwby-history-dialog"
+                  aria-expanded={activePanel === "history"}
+                  aria-controls={activePanel === "history" ? "rwby-history-dialog" : undefined}
                   onClick={() => togglePanel("history")}
                   className={`min-h-9 cursor-pointer rounded-lg border px-3 py-1.5 text-sm font-medium shadow-sm backdrop-blur-md transition active:scale-95 ${
                     activePanel === "history"
@@ -273,8 +273,8 @@ export default function App() {
 
               <button
                 type="button"
-                aria-pressed={activePanel === "themes"}
-                aria-controls="rwby-themes-dialog"
+                aria-expanded={activePanel === "themes"}
+                aria-controls={activePanel === "themes" ? "rwby-themes-dialog" : undefined}
                 onClick={() => togglePanel("themes")}
                 className={`min-h-9 cursor-pointer rounded-lg border px-3 py-1.5 text-sm font-medium shadow-sm backdrop-blur-md transition active:scale-95 ${
                   activePanel === "themes"
@@ -287,8 +287,8 @@ export default function App() {
 
               <button
                 type="button"
-                aria-pressed={activePanel === "settings"}
-                aria-controls="rwby-settings-dialog"
+                aria-expanded={activePanel === "settings"}
+                aria-controls={activePanel === "settings" ? "rwby-settings-dialog" : undefined}
                 onClick={() => togglePanel("settings")}
                 className={`min-h-9 cursor-pointer rounded-lg border px-3 py-1.5 text-sm font-medium shadow-sm backdrop-blur-md transition active:scale-95 ${
                   activePanel === "settings"

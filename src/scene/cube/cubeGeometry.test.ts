@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSolvedCube } from "../../engine/index.ts";
 import { RWBY_DEFAULT_THEME } from "../../themes/index.ts";
 import {
@@ -13,6 +13,40 @@ import {
 import { CubeMaterialBank } from "./cubeMaterials.ts";
 
 describe("scene/cubeGeometry", () => {
+  it("lazily creates sliced 3x3 sticker geometries only for full-face themes and disposes cleanly", () => {
+    const materials = new CubeMaterialBank(RWBY_DEFAULT_THEME);
+    const rig = createCubeMeshRig(createSolvedCube(), materials);
+
+    try {
+      const stickerMeshes = rig.pickableMeshes.filter(
+        (mesh) => mesh.geometry instanceof THREE.ShapeGeometry,
+      );
+      expect(stickerMeshes.length).toBe(54);
+      const uniqueInitialGeos = new Set(stickerMeshes.map((m) => m.geometry));
+      expect(uniqueInitialGeos.size).toBe(1);
+
+      const layoutSpy = vi.spyOn(materials, "getFaceImageLayout").mockReturnValue("full-face");
+      rig.syncMaterials(materials);
+      layoutSpy.mockRestore();
+
+      const uniqueSlicedGeos = new Set(stickerMeshes.map((m) => m.geometry));
+      expect(uniqueSlicedGeos.size).toBe(9);
+
+      // Rebuilding geometries on gap change with a full-face theme keeps all 9 slices distinct.
+      const resizeLayoutSpy = vi.spyOn(materials, "getFaceImageLayout").mockReturnValue("full-face");
+      rig.setStickerGap(0.2);
+      resizeLayoutSpy.mockRestore();
+      const uniqueResizedGeos = new Set(stickerMeshes.map((m) => m.geometry));
+      expect(uniqueResizedGeos.size).toBe(9);
+      for (const geo of uniqueSlicedGeos) {
+        expect(uniqueResizedGeos.has(geo)).toBe(false);
+      }
+    } finally {
+      rig.dispose();
+      materials.dispose();
+    }
+  });
+
   it("uses a spherical inner core strictly inside the rotating slice bevel boundary", () => {
     const materials = new CubeMaterialBank(RWBY_DEFAULT_THEME);
     const rig = createCubeMeshRig(createSolvedCube(), materials);

@@ -133,7 +133,7 @@ function createFaceLabelTexture(
  */
 export class CubeMaterialBank {
   private readonly pbrBodyMaterial: THREE.MeshPhysicalMaterial;
-  private readonly pbrCoreMaterial: THREE.MeshStandardMaterial;
+  private readonly pbrCoreMaterial: THREE.MeshBasicMaterial;
   private readonly pbrStickers: Record<CubeFace, THREE.MeshPhysicalMaterial>;
 
   private readonly unlitBodyMaterial: THREE.MeshBasicMaterial;
@@ -166,10 +166,8 @@ export class CubeMaterialBank {
       clearcoat: 0.22,
       clearcoatRoughness: 0.35,
     });
-    this.pbrCoreMaterial = new THREE.MeshStandardMaterial({
+    this.pbrCoreMaterial = new THREE.MeshBasicMaterial({
       color: 0x0e1014,
-      roughness: 0.85,
-      metalness: 0.05,
     });
 
     this.unlitBodyMaterial = new THREE.MeshBasicMaterial({

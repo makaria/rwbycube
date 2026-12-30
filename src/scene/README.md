@@ -17,11 +17,11 @@ Standalone Three.js rendering layer (zero React imports). Reads canonical `CubeS
 | `interaction/dragMath.ts` | Projects 2D pointer drag deltas onto 3D face tangents to select slice axis and rotation sign. |
 | `interaction/dragMath.test.ts` | Pure-Node Vitest suite for raycast drag tangent projection. |
 | `solveBurst.ts` | Lightweight `THREE.Points` solve celebration burst colored with the active theme's 6 faces. |
-| `cube/cubeGeometry.ts` | Configurable `computeCubeGapMetrics()` + 3 shared geometries + spherical inner core + 26-cubie mesh hierarchy (`createCubeMeshRig`). |
+| `cube/cubeGeometry.ts` | Configurable `computeCubeGapMetrics()` + lazy 3×3 sliced UV geometries + spherical inner core + 26-cubie mesh hierarchy (`createCubeMeshRig`). |
 | `cube/cubeGeometry.test.ts` | Pure-Node Vitest suite verifying spherical core clearances and gap metrics. |
 | `cube/cubeMaterials.ts` | PBR (`MeshPhysicalMaterial`) + Unlit (`MeshBasicMaterial`) material bank, per-face async texture generations, transparent PNG compositing, 3×3 UV layouts, pill face-label overlays, and `.dispose()`. |
 | `cube/cubeMaterials.test.ts` | Pure-Node Vitest suite for aspect-preserving `computeContainDrawRect`. |
-| `studioLighting.ts` | Switchable `studio` / `glossy` / `unlit` lighting via baked `RoomEnvironment` IBL + Hemisphere/Directional lights. |
+| `studioLighting.ts` | Switchable `studio` / `glossy` / `unlit` lighting via lazily baked 64px `RoomEnvironment` IBL + Hemisphere/Directional lights. |
 | `mathBridge.ts` | Zero-alloc conversion of Layer A `RotationMatrix3` → `THREE.Quaternion` and `MoveSpec` → `{ axis, angle }`. |
 | `mathBridge.test.ts` | Pure-Node Vitest parity check verifying all 27 moves against Three.js quaternions. |
 
@@ -57,7 +57,8 @@ THREE.Scene
 
 ### 3. Color Management, Images & Studio IBL (`cube/cubeMaterials.ts`, `lighting/studioLighting.ts`, `CubeViewport.ts`)
 - `outputColorSpace = THREE.SRGBColorSpace` + `NeutralToneMapping` (`exposure = 1.08`) keeps RWBY brand colors accurate instead of shifting yellows/whites.
-- `PMREMGenerator` bakes `RoomEnvironment` once into a soft reflection map (`0.04` blur sigma), then immediately disposes the temporary `RoomEnvironment` and `PMREMGenerator`.
+- `CubeViewport.create()` stages scene setup, 64px `RoomEnvironment` PMREM bake, and `renderer.compileAsync()` across `scheduler.yield()` checkpoints so startup stays non-blocking.
+- `PMREMGenerator` bakes `RoomEnvironment` once at 64px (`0.04` blur sigma) when first needed, then immediately disposes the temporary `RoomEnvironment` and `PMREMGenerator`.
 - Transparent PNG/WebP face images are composited over `faceTheme.color` using aspect-preserving `computeContainDrawRect()`, supporting both `full-face` (3×3 UV slicing) and `per-sticker` layouts, with high-contrast pill overlays when `showFaceLabels` is enabled.
 
 ### 4. Responsive Framing & 0% Idle GPU (`CubeViewport.ts`)
