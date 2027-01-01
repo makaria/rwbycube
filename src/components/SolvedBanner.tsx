@@ -9,14 +9,14 @@ export interface SolvedBannerProps {
   tps: number;
   assisted: boolean;
   shareCopied: boolean;
-  onReplay: () => void;
+  onRetry: () => void;
   onShare: () => void;
   onNewGame: () => void;
 }
 
 /**
  * Floating post-solve summary banner (modeled after `../Aha`'s `GameOverBanner`)
- * with dismiss `✕`, live-region announcement, Replay, Share, and New Game CTAs.
+ * with dismiss `✕`, live-region announcement, Retry, Share, and New Game CTAs.
  */
 export default function SolvedBanner({
   visible,
@@ -26,7 +26,7 @@ export default function SolvedBanner({
   tps,
   assisted,
   shareCopied,
-  onReplay,
+  onRetry,
   onShare,
   onNewGame,
 }: SolvedBannerProps) {
@@ -39,8 +39,9 @@ export default function SolvedBanner({
   const showBanner = visible && dismissedKey !== dismissKey;
   const formattedTime = formatDurationMs(totalMs);
   const tpsText = tps > 0 ? ` · ${tps.toFixed(1)} TPS` : "";
+  const moveLabel = moveCount === 1 ? "move" : "moves";
   const announcement = showBanner
-    ? `Cube solved in ${formattedTime} with ${moveCount} moves${assisted ? ", assisted" : ""}.`
+    ? `Cube solved in ${formattedTime} with ${moveCount} ${moveLabel}${assisted ? ", assisted" : ""}.`
     : "";
 
   return (
@@ -72,7 +73,7 @@ export default function SolvedBanner({
               ) : null}
             </div>
             <p className="mt-0.5 font-mono text-[11px] opacity-85 tabular-nums">
-              {formattedTime} · {moveCount} moves{tpsText}
+              {formattedTime} · {moveCount} {moveLabel}{tpsText}
             </p>
           </div>
 
@@ -83,17 +84,28 @@ export default function SolvedBanner({
           >
             <button
               type="button"
-              onClick={onReplay}
+              onClick={onRetry}
               className="min-h-8 cursor-pointer rounded-xl border border-black/15 bg-white/75 px-2.5 py-1 text-xs font-medium transition hover:bg-white active:scale-95 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
             >
-              Replay
+              Retry
             </button>
             <button
               type="button"
               onClick={onShare}
-              className="min-h-8 cursor-pointer rounded-xl border border-black/15 bg-white/75 px-2.5 py-1 text-xs font-medium transition hover:bg-white active:scale-95 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
+              className="inline-grid min-h-8 cursor-pointer place-items-center rounded-xl border border-black/15 bg-white/75 px-2.5 py-1 text-xs font-medium transition hover:bg-white active:scale-95 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
             >
-              {shareCopied ? "Copied!" : "Share"}
+              <span
+                aria-hidden={shareCopied}
+                className={`col-start-1 row-start-1 whitespace-nowrap ${shareCopied ? "invisible" : ""}`}
+              >
+                Share
+              </span>
+              <span
+                aria-hidden={!shareCopied}
+                className={`col-start-1 row-start-1 whitespace-nowrap ${shareCopied ? "" : "invisible"}`}
+              >
+                Copied!
+              </span>
             </button>
             <button
               type="button"

@@ -47,8 +47,13 @@ export function recordMove(
     solveCheckMode?: SolveCheckMode;
   },
 ): SolveSession {
-  const branched = session.cursor < session.entries.length;
-  const activeEntries = branched ? session.entries.slice(0, session.cursor) : [...session.entries];
+  const restartingFromInitial = session.phase === "idle" && session.cursor === 0;
+  const branched = !restartingFromInitial && session.cursor < session.entries.length;
+  const activeEntries = restartingFromInitial
+    ? []
+    : branched
+      ? session.entries.slice(0, session.cursor)
+      : [...session.entries];
   const isFirstMove = activeEntries.length === 0;
   const prevAtMs = isFirstMove ? 0 : activeEntries[activeEntries.length - 1].atMs;
   const atMs = isFirstMove ? 0 : Math.max(prevAtMs, Math.round(nowElapsedMs));
@@ -73,8 +78,11 @@ export function recordMove(
     entries: nextEntries,
     cursor: nextCursor,
     phase: solvedNow ? "solved" : "solving",
-    assisted: session.assisted || branched || Boolean(options?.markAssisted),
-    totalMs: solvedNow ? Math.max(0, Math.round(nowElapsedMs)) : session.totalMs,
+    assisted:
+      (restartingFromInitial ? false : session.assisted) ||
+      branched ||
+      Boolean(options?.markAssisted),
+    totalMs: solvedNow ? Math.max(0, Math.round(nowElapsedMs)) : restartingFromInitial ? 0 : session.totalMs,
   };
 }
 

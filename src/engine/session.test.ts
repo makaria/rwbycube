@@ -49,4 +49,25 @@ describe("engine/session", () => {
     expect(branched.assisted).toBe(true);
     expect(createSolvedCube().cubies).toHaveLength(26);
   });
+
+  it("starts a clean unassisted solve when twisting from a loaded idle history replay at cursor 0", () => {
+    const loaded = {
+      scramble: ["R", "U"] as const,
+      entries: [
+        { move: "U'" as const, atMs: 0, gapMs: 0 },
+        { move: "R'" as const, atMs: 450, gapMs: 450 },
+      ],
+      cursor: 0,
+      phase: "idle" as const,
+      assisted: true,
+      totalMs: 450,
+    };
+
+    const restarted = recordMove(loaded, "U'", 0);
+    expect(restarted.phase).toBe("solving");
+    expect(restarted.assisted).toBe(false);
+    expect(restarted.totalMs).toBe(0);
+    expect(restarted.entries).toHaveLength(1);
+    expect(restarted.cursor).toBe(1);
+  });
 });

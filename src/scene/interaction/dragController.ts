@@ -12,11 +12,16 @@ import {
 
 type DragPhase = "IDLE" | "DRAG_PENDING" | "DRAG_SLICE";
 
-const DRAG_THRESHOLD_PX = 7;
-const RADIANS_PER_PIXEL = 0.011;
-const COMMIT_ANGLE_RAD = 0.44; // ~25°
-const FLICK_VELOCITY_RAD_S = 2.2;
-const DOUBLE_TURN_ANGLE_RAD = (3 * Math.PI) / 4; // 135°
+const MOUSE_DRAG_THRESHOLD_PX = 7;
+const TOUCH_DRAG_THRESHOLD_PX = 10;
+const COMMIT_ANGLE_RAD = 0.40; // ~23°
+const FLICK_VELOCITY_RAD_S = 2.0;
+const DOUBLE_TURN_ANGLE_RAD = 2.25; // ~129°
+const DOUBLE_TURN_FLICK_ANGLE_RAD = 1.55;
+const DOUBLE_TURN_FLICK_VELOCITY_RAD_S = 5.5;
+const VELOCITY_BUFFER_SIZE = 8;
+const VELOCITY_WINDOW_MS = 75;
+const VELOCITY_STALE_MS = 35;
 const CUBE_HOVER_BOX = new THREE.Box3(
   new THREE.Vector3(-1.475, -1.475, -1.475),
   new THREE.Vector3(1.475, 1.475, 1.475),
@@ -33,21 +38,25 @@ export class CubeDragController {
   private readonly sliceAnimator: SliceAnimator;
   private readonly cameraController: CubeCameraController;
   private readonly requestRender: () => void;
+  private readonly onDetentCross?: () => void;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly worldNormal = new THREE.Vector3();
   private readonly normalMatrix = new THREE.Matrix3();
   private readonly hitPoint = new THREE.Vector3();
+  private readonly sampleTimes = new Float64Array(VELOCITY_BUFFER_SIZE);
+  private readonly sampleAngles = new Float64Array(VELOCITY_BUFFER_SIZE);
 
   private phase: DragPhase = "IDLE";
   private activePointerId: number | null = null;
   private startX = 0;
   private startY = 0;
   private startMs = 0;
-  private lastMoveMs = 0;
   private lastAngle = 0;
-  private angularVelocity = 0;
+  private sampleCount = 0;
+  private sampleHead = 0;
+  private crossedDetent = false;
   private cubiePos: GridVector3 = [0, 0, 0];
   private faceNormal: GridVector3 = [0, 0, 1];
   private sliceCandidate: DragSliceCandidate | null = null;
@@ -60,6 +69,7 @@ export class CubeDragController {
     sliceAnimator: SliceAnimator;
     cameraController: CubeCameraController;
     requestRender: () => void;
+    onDetentCross?: () => void;
   }) {
     this.domElement = options.domElement;
     this.camera = options.camera;
@@ -67,6 +77,7 @@ export class CubeDragController {
     this.sliceAnimator = options.sliceAnimator;
     this.cameraController = options.cameraController;
     this.requestRender = options.requestRender;
+    this.onDetentCross = options.onDetentCross;
 
     // Capture-phase pointerdown runs before OrbitControls/ArcballControls so cube hits preempt orbiting.
     this.domElement.addEventListener("pointerdown", this.handlePointerDown, { capture: true });
@@ -99,9 +110,45 @@ export class CubeDragController {
     return true;
   }
 
-  private raycastHoverCube(clientX: number, clientY: number): boolean {
-    if (!this.updateRaycaster(clientX, clientY, false)) return false;
+  private raycastHoverCube(clientX: number, clientY: number, forceFreshRect = false): boolean {
+    if (!this.updateRaycaster(clientX, clientY, forceFreshRect)) return false;
     return this.raycaster.ray.intersectsBox(CUBE_HOVER_BOX);
+  }
+
+  private resetVelocityBuffer(): void {
+    this.sampleCount = 0;
+    this.sampleHead = 0;
+  }
+
+  private recordSample(timeMs: number, angle: number): void {
+    this.sampleTimes[this.sampleHead] = timeMs;
+    this.sampleAngles[this.sampleHead] = angle;
+    this.sampleHead = (this.sampleHead + 1) & (VELOCITY_BUFFER_SIZE - 1);
+    if (this.sampleCount < VELOCITY_BUFFER_SIZE) {
+      this.sampleCount += 1;
+    }
+  }
+
+  private computeReleaseVelocity(nowMs: number): number {
+    if (this.sampleCount < 2) return 0;
+    const latestIdx = (this.sampleHead - 1 + VELOCITY_BUFFER_SIZE) & (VELOCITY_BUFFER_SIZE - 1);
+    const latestMs = this.sampleTimes[latestIdx];
+    if (nowMs - latestMs > VELOCITY_STALE_MS) return 0;
+    const latestAngle = this.sampleAngles[latestIdx];
+
+    let olderIdx = latestIdx;
+    for (let i = 1; i < this.sampleCount; i++) {
+      const idx = (this.sampleHead - 1 - i + VELOCITY_BUFFER_SIZE) & (VELOCITY_BUFFER_SIZE - 1);
+      if (latestMs - this.sampleTimes[idx] <= VELOCITY_WINDOW_MS) {
+        olderIdx = idx;
+      } else {
+        break;
+      }
+    }
+
+    const dtMs = latestMs - this.sampleTimes[olderIdx];
+    if (dtMs < 8) return 0;
+    return (latestAngle - this.sampleAngles[olderIdx]) / (dtMs / 1000);
   }
 
   private raycastCube(clientX: number, clientY: number): THREE.Intersection | null {
@@ -127,7 +174,8 @@ export class CubeDragController {
     this.activePointerId = null;
     this.sliceCandidate = null;
     this.lastAngle = 0;
-    this.angularVelocity = 0;
+    this.crossedDetent = false;
+    this.resetVelocityBuffer();
     this.cameraController.setEnabled(true);
     this.domElement.style.cursor = "grab";
   }
@@ -141,7 +189,12 @@ export class CubeDragController {
       return;
     }
 
-    if (this.sliceAnimator.isAnimating()) return;
+    if (this.sliceAnimator.hasQueuedTurns()) return;
+    if (this.sliceAnimator.isAnimating()) {
+      if (!this.raycastHoverCube(event.clientX, event.clientY, true)) return;
+      // 0ms chained flicks: immediately commit the finishing snap so the next turn never orbits.
+      this.sliceAnimator.flushActiveTurn();
+    }
 
     const hit = this.raycastCube(event.clientX, event.clientY);
     if (!hit || !hit.face) return;
@@ -164,9 +217,9 @@ export class CubeDragController {
     this.startX = event.clientX;
     this.startY = event.clientY;
     this.startMs = performance.now();
-    this.lastMoveMs = this.startMs;
     this.lastAngle = 0;
-    this.angularVelocity = 0;
+    this.crossedDetent = false;
+    this.resetVelocityBuffer();
     this.phase = "DRAG_PENDING";
 
     this.cameraController.setEnabled(false);
@@ -190,7 +243,9 @@ export class CubeDragController {
     const dy = event.clientY - this.startY;
 
     if (this.phase === "DRAG_PENDING") {
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+      const thresholdPx =
+        event.pointerType === "touch" ? TOUCH_DRAG_THRESHOLD_PX : MOUSE_DRAG_THRESHOLD_PX;
+      if (Math.hypot(dx, dy) < thresholdPx) return;
 
       const candidate = resolveDragSlice({
         cubiePos: this.cubiePos,
@@ -209,20 +264,28 @@ export class CubeDragController {
       }
 
       this.sliceCandidate = candidate;
+      this.resetVelocityBuffer();
+      this.crossedDetent = false;
+      this.recordSample(this.startMs, 0);
       this.phase = "DRAG_SLICE";
     }
 
     if (this.phase === "DRAG_SLICE" && this.sliceCandidate) {
       const projPx =
         dx * this.sliceCandidate.screenDirX + dy * this.sliceCandidate.screenDirY;
-      const rawAngle = Math.max(-Math.PI, Math.min(Math.PI, projPx * RADIANS_PER_PIXEL));
+      const rawAngle = Math.max(-Math.PI, Math.min(Math.PI, projPx / this.sliceCandidate.pxPerRad));
       const angle = rawAngle * this.sliceCandidate.sign;
 
       const now = performance.now();
-      const dtSec = Math.max(0.004, (now - this.lastMoveMs) / 1000);
-      this.angularVelocity = (angle - this.lastAngle) / dtSec;
+      this.recordSample(now, angle);
       this.lastAngle = angle;
-      this.lastMoveMs = now;
+
+      if (!this.crossedDetent && Math.abs(angle) >= COMMIT_ANGLE_RAD) {
+        this.crossedDetent = true;
+        if (event.pointerType === "touch") {
+          this.onDetentCross?.();
+        }
+      }
 
       this.sliceAnimator.setDragAngle(angle);
       this.requestRender();
@@ -236,16 +299,24 @@ export class CubeDragController {
     }
 
     if (this.phase === "DRAG_SLICE" && this.sliceCandidate) {
+      const now = performance.now();
+      const releaseVelocity = this.computeReleaseVelocity(now);
       const absAngle = Math.abs(this.lastAngle);
+      const absVel = Math.abs(releaseVelocity);
+      const velSameDir = releaseVelocity * this.lastAngle >= 0;
       let quarterTurns: -1 | 0 | 1 | 2 = 0;
 
-      if (absAngle >= DOUBLE_TURN_ANGLE_RAD) {
-        quarterTurns = 2;
-      } else if (
-        absAngle >= COMMIT_ANGLE_RAD ||
-        (Math.abs(this.angularVelocity) >= FLICK_VELOCITY_RAD_S && absAngle > 0.12)
+      if (
+        absAngle >= DOUBLE_TURN_ANGLE_RAD ||
+        (absAngle >= DOUBLE_TURN_FLICK_ANGLE_RAD &&
+          velSameDir &&
+          absVel >= DOUBLE_TURN_FLICK_VELOCITY_RAD_S)
       ) {
+        quarterTurns = 2;
+      } else if (absAngle >= COMMIT_ANGLE_RAD) {
         quarterTurns = this.lastAngle >= 0 ? 1 : -1;
+      } else if (absVel >= FLICK_VELOCITY_RAD_S && absAngle > 0.10) {
+        quarterTurns = releaseVelocity >= 0 ? 1 : -1;
       }
 
       const move =
@@ -253,7 +324,7 @@ export class CubeDragController {
           ? null
           : findMoveForSlice(this.sliceCandidate.axis, this.sliceCandidate.layer, quarterTurns);
 
-      this.sliceAnimator.finishDrag(quarterTurns, move, performance.now() - this.startMs);
+      this.sliceAnimator.finishDrag(quarterTurns, move, now - this.startMs, releaseVelocity);
       this.requestRender();
     }
 

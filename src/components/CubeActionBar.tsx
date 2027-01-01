@@ -1,3 +1,5 @@
+import { formatShortcutDisplay, isMacPlatform, type ShortcutMap } from "../libs/shortcuts.ts";
+
 export interface CubeActionBarProps {
   animating: boolean;
   canUndo: boolean;
@@ -9,6 +11,7 @@ export interface CubeActionBarProps {
   hintBusy: boolean;
   showHintButton: boolean;
   showSolveButton: boolean;
+  shortcuts: ShortcutMap;
   onUndo: () => void;
   onRedo: () => void;
   onRetry: () => void;
@@ -32,6 +35,7 @@ export default function CubeActionBar({
   hintBusy,
   showHintButton,
   showSolveButton,
+  shortcuts,
   onUndo,
   onRedo,
   onRetry,
@@ -39,6 +43,9 @@ export default function CubeActionBar({
   onSolve,
 }: CubeActionBarProps) {
   const showAssists = showHintButton || showSolveButton;
+  const isMac = isMacPlatform();
+  const withShortcut = (label: string, combo: string | null) =>
+    combo ? `${label} (${formatShortcutDisplay(combo, isMac)})` : label;
 
   return (
     <div
@@ -55,7 +62,7 @@ export default function CubeActionBar({
           type="button"
           disabled={!canUndo || animating}
           onClick={onUndo}
-          title="Undo (Ctrl/Cmd+Z)"
+          title={withShortcut("Undo", shortcuts["action.undo"])}
           className="min-h-9 cursor-pointer rounded-xl px-2.5 py-1.5 text-xs font-medium transition hover:bg-black/5 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:px-3 sm:text-sm dark:hover:bg-white/10"
         >
           Undo
@@ -64,7 +71,7 @@ export default function CubeActionBar({
           type="button"
           disabled={!canRedo || animating}
           onClick={onRedo}
-          title="Redo (Ctrl/Cmd+Shift+Z)"
+          title={withShortcut("Redo", shortcuts["action.redo"])}
           className="min-h-9 cursor-pointer rounded-xl px-2.5 py-1.5 text-xs font-medium transition hover:bg-black/5 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:px-3 sm:text-sm dark:hover:bg-white/10"
         >
           Redo
@@ -73,7 +80,10 @@ export default function CubeActionBar({
           type="button"
           disabled={!canRetry || animating}
           onClick={onRetry}
-          title={hasScramble ? "Restart current scramble from move 0" : "Reset to solved cube"}
+          title={withShortcut(
+            hasScramble ? "Restart current scramble from move 0" : "Reset to solved cube",
+            shortcuts["action.retry"],
+          )}
           className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium opacity-85 transition hover:bg-black/5 hover:opacity-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:px-3 sm:text-sm dark:hover:bg-white/10"
         >
           <svg
@@ -84,7 +94,7 @@ export default function CubeActionBar({
           >
             <path
               fillRule="evenodd"
-              d="M7.793 2.232a.75.75 0 01-.025 1.06L3.622 7.25h10.003a5.375 5.375 0 010 10.75H10.75a.75.75 0 010-1.5h2.875a3.875 3.875 0 000-7.75H3.622l4.146 3.957a.75.75 0 01-1.036 1.085l-5.5-5.25a.75.75 0 010-1.085l5.5-5.25a.75.75 0 011.06.025z"
+              d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h2.433a.75.75 0 000-1.5H3.989a.75.75 0 00-.75.75v4.242a.75.75 0 001.5 0v-2.43l.31.31a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm1.23-3.723a.75.75 0 00.219-.53V2.929a.75.75 0 00-1.5 0V5.36l-.31-.31A7 7 0 003.239 8.188a.75.75 0 101.448.389A5.5 5.5 0 0113.89 6.11l.311.31h-2.432a.75.75 0 000 1.5h4.243a.75.75 0 00.53-.219z"
               clipRule="evenodd"
             />
           </svg>
@@ -105,6 +115,7 @@ export default function CubeActionBar({
                 type="button"
                 disabled={!canHint}
                 onClick={onHint}
+                title={withShortcut("Show best next move hint", shortcuts["action.hint"])}
                 className="min-h-9 cursor-pointer rounded-xl px-2.5 py-1.5 text-xs font-medium transition hover:bg-black/5 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:px-3 sm:text-sm dark:hover:bg-white/10"
               >
                 {hintBusy ? "Thinking…" : "Hint"}

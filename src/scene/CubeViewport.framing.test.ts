@@ -16,6 +16,10 @@ describe("scene/CubeViewport framing", () => {
 
     expect(portrait).toBeGreaterThan(desktop);
     expect(shortLandscape).toBeGreaterThan(desktop);
+
+    const shortDesktop = computeIdealCameraDistance(1280, 577);
+    const tallDesktop = computeIdealCameraDistance(1280, 740);
+    expect(shortDesktop).toBeGreaterThan(tallDesktop);
   });
 
   it("preserves relative user zoom across orientation resizes and clamps bounds", () => {

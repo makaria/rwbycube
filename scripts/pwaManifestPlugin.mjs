@@ -36,16 +36,15 @@ export function computePublicAssetVersions(publicDir = DEFAULT_PUBLIC_DIR) {
   return versions;
 }
 
-function versionedAssetUrl(normalizedBase, relPath, assetVersions) {
-  const cleanRel = relPath.replace(/^\/+/, "");
-  const hash = assetVersions[cleanRel];
-  return hash ? `${normalizedBase}${cleanRel}?v=${hash}` : `${normalizedBase}${cleanRel}`;
+function cleanIconUrl(normalizedBase, relPath) {
+  return `${normalizedBase}${relPath.replace(/^\/+/, "")}`;
 }
 
 /**
- * Builds the Web App Manifest using explicit base-prefixed, content-versioned paths.
+ * Builds the Web App Manifest using clean base-prefixed opaque PNG icon paths
+ * (Safari's OS-level icon fetcher rejects query-stringed icon URLs and SVG sizes:"any").
  */
-export function buildWebAppManifest(base = "/", assetVersions = {}) {
+export function buildWebAppManifest(base = "/") {
   const normalizedBase = normalizeBasePath(base);
   return {
     id: normalizedBase,
@@ -68,31 +67,32 @@ export function buildWebAppManifest(base = "/", assetVersions = {}) {
     },
     icons: [
       {
-        src: versionedAssetUrl(normalizedBase, "icons/icon-192.png", assetVersions),
+        src: cleanIconUrl(normalizedBase, "icons/icon-192.png"),
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: versionedAssetUrl(normalizedBase, "icons/icon-512.png", assetVersions),
+        src: cleanIconUrl(normalizedBase, "icons/icon-512.png"),
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: versionedAssetUrl(normalizedBase, "favicon.svg", assetVersions),
-        sizes: "any",
-        type: "image/svg+xml",
-        purpose: "any",
-      },
-      {
-        src: versionedAssetUrl(normalizedBase, "icons/icon-maskable-512.png", assetVersions),
+        src: cleanIconUrl(normalizedBase, "icons/icon-maskable-512.png"),
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
       },
     ],
   };
+}
+
+function shouldSkipIconVersioning(relKey) {
+  return (
+    relKey === "apple-touch-icon.png" ||
+    (relKey.startsWith("icons/") && relKey.endsWith(".png"))
+  );
 }
 
 function versionHtmlPublicUrls(html, normalizedBase, versions) {
@@ -105,7 +105,7 @@ function versionHtmlPublicUrls(html, normalizedBase, versions) {
       } else if (rawPath.startsWith("/")) {
         relKey = rawPath.slice(1);
       }
-      if (!relKey) return full;
+      if (!relKey || shouldSkipIconVersioning(relKey)) return full;
 
       const hash = versions[relKey];
       if (!hash) return full;
@@ -145,14 +145,14 @@ export function pwaManifestPlugin(base = "/") {
           next();
           return;
         }
-        const manifest = buildWebAppManifest(normalizedBase, computePublicAssetVersions());
+        const manifest = buildWebAppManifest(normalizedBase);
         res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache");
         res.end(`${JSON.stringify(manifest, null, 2)}\n`);
       });
     },
     generateBundle() {
-      const manifest = buildWebAppManifest(normalizedBase, computePublicAssetVersions());
+      const manifest = buildWebAppManifest(normalizedBase);
       this.emitFile({
         type: "asset",
         fileName: "manifest.webmanifest",

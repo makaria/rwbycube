@@ -1,11 +1,27 @@
+import {
+  FACE_SHORTCUT_ROWS,
+  detectShortcutPreset,
+  formatShortcutDisplay,
+  isMacPlatform,
+  type ShortcutMap,
+} from "../libs/shortcuts.ts";
 import PanelSurface from "./PanelSurface.tsx";
 
 interface GuideDialogProps {
   open: boolean;
+  shortcuts: ShortcutMap;
   onClose: () => void;
 }
 
-export default function GuideDialog({ open, onClose }: GuideDialogProps) {
+export default function GuideDialog({ open, shortcuts, onClose }: GuideDialogProps) {
+  const isMac = isMacPlatform();
+  const preset = detectShortcutPreset(shortcuts);
+  const undoKey = shortcuts["action.undo"]
+    ? formatShortcutDisplay(shortcuts["action.undo"], isMac)
+    : null;
+  const redoKey = shortcuts["action.redo"]
+    ? formatShortcutDisplay(shortcuts["action.redo"], isMac)
+    : null;
   return (
     <PanelSurface
       open={open}
@@ -55,13 +71,42 @@ export default function GuideDialog({ open, onClose }: GuideDialogProps) {
           <h3 className="font-bold tracking-wide uppercase opacity-65">Keyboard Shortcuts</h3>
           <ul className="list-disc space-y-1 rounded-xl border border-black/10 bg-black/[0.02] p-3 pl-7 opacity-85 dark:border-white/10 dark:bg-white/[0.03]">
             <li>
-              <strong>U D L R F B:</strong> Rotate the view-relative face clockwise (hold{" "}
-              <strong>Shift</strong> for counter-clockwise <code className="font-mono">&apos;</code>
-              ).
+              <strong>Face turns (view-relative):</strong>{" "}
+              {preset === "standard" ? (
+                <>
+                  <strong>U D L R F B</strong> clockwise (hold <strong>Shift</strong> for{" "}
+                  <code className="font-mono">&apos;</code>).
+                </>
+              ) : (
+                <>
+                  <span className="font-medium">
+                    {preset === "speedcuber" ? "Speedcuber" : "Custom"}
+                  </span>{" "}
+                  layout —{" "}
+                  <span className="font-mono text-[11px]">
+                    {FACE_SHORTCUT_ROWS.map((row) => {
+                      const cw = shortcuts[row.cwId]
+                        ? formatShortcutDisplay(shortcuts[row.cwId]!, isMac)
+                        : "—";
+                      const ccw = shortcuts[row.ccwId]
+                        ? formatShortcutDisplay(shortcuts[row.ccwId]!, isMac)
+                        : "—";
+                      return `${row.face}:${cw}/${ccw}`;
+                    }).join(" · ")}
+                  </span>
+                </>
+              )}
             </li>
             <li>
-              <strong>Ctrl/Cmd + Z:</strong> Step backward (add <strong>Shift</strong> to step
-              forward). Toggle shortcuts anytime in <strong>Settings → Interface</strong>.
+              {undoKey || redoKey ? (
+                <>
+                  <strong>Undo / Redo:</strong>{" "}
+                  <code className="font-mono">{undoKey ?? "Unbound"}</code> /{" "}
+                  <code className="font-mono">{redoKey ?? "Unbound"}</code>.{" "}
+                </>
+              ) : null}
+              Toggle or customize any binding in{" "}
+              <strong>Settings → Interface → Keyboard Shortcuts</strong>.
             </li>
           </ul>
         </section>

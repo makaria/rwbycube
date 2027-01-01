@@ -75,7 +75,7 @@ export class CubeCameraController {
     arcball.enablePan = false;
     arcball.enableFocus = false;
     arcball.enableAnimations = true;
-    arcball.dampingFactor = 18;
+    arcball.dampingFactor = 8;
     arcball.minDistance = this.minDistance;
     arcball.maxDistance = this.maxDistance;
     arcball.addEventListener("start", this.onStart);

@@ -9,6 +9,7 @@ import {
   type CubeMeshRig,
 } from "./cube/cubeGeometry.ts";
 import { CubeMaterialBank } from "./cube/cubeMaterials.ts";
+import { HintArrowEffect } from "./hintArrow.ts";
 import { CubeDragController } from "./interaction/dragController.ts";
 import { SliceAnimator, type CommitMeta, type MoveIntent } from "./sliceAnimator.ts";
 import { SolveBurstEffect } from "./solveBurst.ts";
@@ -30,6 +31,7 @@ export interface CubeViewportOptions {
     animating: boolean,
     meta?: CommitMeta,
   ) => void;
+  onDetentCross?: () => void;
   onContextLost?: () => void;
   onContextRestored?: () => void;
 }
@@ -99,7 +101,12 @@ export function computeIdealCameraDistance(
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
   const limitingHalfFov = Math.min(vFov, hFov) / 2;
 
-  const hudPadding = safeH < 520 ? 1.26 : 1.15;
+  const hudPadding =
+    safeH <= 540
+      ? 1.32
+      : safeH >= 740
+        ? 1.15
+        : 1.32 - ((safeH - 540) / 200) * (1.32 - 1.15);
   return (CUBE_BOUNDING_RADIUS / Math.sin(limitingHalfFov)) * hudPadding;
 }
 
@@ -153,6 +160,7 @@ export class CubeViewport {
   private readonly cubeRig: CubeMeshRig;
   private readonly sliceAnimator: SliceAnimator;
   private readonly dragController: CubeDragController;
+  private readonly hintArrow: HintArrowEffect;
   private readonly solveBurst: SolveBurstEffect;
 
   private readonly resizeObserver: ResizeObserver;
@@ -230,6 +238,11 @@ export class CubeViewport {
     this.materials = new CubeMaterialBank(options.theme, {
       maxAnisotropy: Math.min(4, this.renderer.capabilities.getMaxAnisotropy()),
       lightingMode,
+      onTextureReady: () => {
+        if (this.disposed || !this.cubeRig) return;
+        this.cubeRig.syncMaterials(this.materials);
+        this.requestRender();
+      },
     });
     this.cubeRig = createCubeMeshRig(
       options.state,
@@ -237,6 +250,7 @@ export class CubeViewport {
       options.theme.stickerGap ?? 1,
     );
     this.scene.add(this.cubeRig.cubeGroup);
+    this.hintArrow = new HintArrowEffect(this.cubeRig.cubeGroup);
     this.solveBurst = new SolveBurstEffect(this.scene);
 
     this.sliceAnimator = new SliceAnimator(this.cubeRig, options.state, (nextState, move, meta) => {
@@ -261,6 +275,7 @@ export class CubeViewport {
       sliceAnimator: this.sliceAnimator,
       cameraController: this.cameraController,
       requestRender: this.requestRender,
+      onDetentCross: options.onDetentCross,
     });
 
     this.lastWidth = initialSize.cssWidth;
@@ -511,6 +526,7 @@ export class CubeViewport {
     }
 
     const sliceMoved = this.sliceAnimator.update(dt);
+    const hintMoved = this.hintArrow.update(dt);
     const burstMoved = this.solveBurst.update(dt);
 
     this.prevCamPos.copy(this.camera.position);
@@ -522,7 +538,9 @@ export class CubeViewport {
       this.prevCamPos.distanceToSquared(this.camera.position) > 1e-8 ||
       1 - Math.abs(this.prevCamQuat.dot(this.camera.quaternion)) > 1e-8;
 
-    if (this.needsRender || moved || sliceMoved || burstMoved) {
+    if (this.needsRender || moved || sliceMoved || burstMoved || hintMoved) {
+      this.hintArrow.updateCamera(this.camera);
+      this.lighting.updateShadow(this.camera);
       this.renderer.render(this.scene, this.camera);
       this.needsRender = false;
     }
@@ -532,6 +550,7 @@ export class CubeViewport {
       overlayAnimating ||
       this.resetTween !== null ||
       this.sliceAnimator.isAnimating() ||
+      this.hintArrow.isActive() ||
       this.solveBurst.isActive()
     ) {
       this.rafId = requestAnimationFrame(this.renderFrame);
@@ -599,6 +618,12 @@ export class CubeViewport {
 
   triggerSolveBurst(theme: CubeTheme): void {
     this.solveBurst.trigger(theme);
+    this.requestRender();
+  }
+
+  setHintMove(move: Move | null): void {
+    this.hintArrow.setMove(move);
+    this.hintArrow.updateCamera(this.camera);
     this.requestRender();
   }
 
@@ -680,6 +705,7 @@ export class CubeViewport {
     );
 
     this.dragController.dispose();
+    this.hintArrow.dispose();
     this.sliceAnimator.dispose();
     this.solveBurst.dispose();
     this.cameraController.dispose();

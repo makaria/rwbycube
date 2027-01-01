@@ -16,7 +16,7 @@ export default function DataRestoreNotice() {
   return (
     <div
       role="alert"
-      className="pointer-events-auto absolute inset-x-3 top-16 z-30 mx-auto flex max-w-md items-start justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur-md sm:inset-x-auto sm:top-16 sm:right-4"
+      className="pointer-events-auto absolute top-16 right-16 left-3 z-30 flex max-w-md items-start justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur-md sm:right-4 sm:left-auto"
     >
       <div className="min-w-0">
         <p className="font-semibold">Some saved data could not be restored</p>

@@ -87,4 +87,47 @@ describe("scene/interaction/dragMath", () => {
     expect(dragMidUp!.layer).toBe(0);
     expect(findMoveForSlice(dragMidUp!.axis, dragMidUp!.layer, dragMidUp!.sign)).toBe("M'");
   });
+
+  it("exposes clamped screen-scaled pxPerRad on DragSliceCandidate", () => {
+    const mobileCam = new THREE.PerspectiveCamera(38, 375 / 812, 0.1, 100);
+    mobileCam.position.set(0, 0, 14);
+    mobileCam.lookAt(0, 0, 0);
+    mobileCam.updateMatrixWorld();
+    mobileCam.updateProjectionMatrix();
+
+    const desktopCam = new THREE.PerspectiveCamera(38, 1280 / 800, 0.1, 100);
+    desktopCam.position.set(0, 0, 8);
+    desktopCam.lookAt(0, 0, 0);
+    desktopCam.updateMatrixWorld();
+    desktopCam.updateProjectionMatrix();
+
+    const mobileDrag = resolveDragSlice({
+      cubiePos: [1, 1, 1],
+      faceNormal: [0, 0, 1],
+      worldHitPoint: new THREE.Vector3(1, 1, 1.48),
+      deltaX: 0,
+      deltaY: -40,
+      camera: mobileCam,
+      width: 375,
+      height: 812,
+    });
+    const desktopDrag = resolveDragSlice({
+      cubiePos: [1, 1, 1],
+      faceNormal: [0, 0, 1],
+      worldHitPoint: new THREE.Vector3(1, 1, 1.48),
+      deltaX: 0,
+      deltaY: -40,
+      camera: desktopCam,
+      width: 1280,
+      height: 800,
+    });
+
+    expect(mobileDrag).not.toBeNull();
+    expect(desktopDrag).not.toBeNull();
+    expect(mobileDrag!.pxPerRad).toBeGreaterThanOrEqual(70);
+    expect(mobileDrag!.pxPerRad).toBeLessThanOrEqual(135);
+    expect(desktopDrag!.pxPerRad).toBeGreaterThanOrEqual(70);
+    expect(desktopDrag!.pxPerRad).toBeLessThanOrEqual(135);
+    expect(mobileDrag!.pxPerRad).toBeLessThan(desktopDrag!.pxPerRad);
+  });
 });

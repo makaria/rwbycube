@@ -19,10 +19,10 @@ import {
   generateScramble,
   invertMove,
   isSolved,
+  parseMoveSequence,
   recordMove,
   scaleGapMs,
   stepCursor,
-  type CubeFace,
   type Move,
   type ReplayMode,
   type SolveSession,
@@ -31,6 +31,12 @@ import { playSolvedChime, playTurnClick, vibrate } from "../libs/audio.ts";
 import { createCubePersistence } from "../libs/cubePersistence.ts";
 import { formatDurationMs } from "../libs/format.ts";
 import { formatSolveSharePayload } from "../libs/share.ts";
+import {
+  MOVE_SHORTCUT_TARGET,
+  buildShortcutLookup,
+  eventToShortcutCombo,
+  type FaceMoveShortcutId,
+} from "../libs/shortcuts.ts";
 import type { PersistedSolveRecord, UnreadableHistoryEntry } from "../libs/solveHistory.ts";
 import type { JsonStore } from "../libs/store.ts";
 import type { ViewerPrefs } from "../libs/viewerPrefs.ts";
@@ -48,20 +54,13 @@ import { useShare } from "./useShare.ts";
 
 const cubePersistence = createCubePersistence();
 
-const KEY_TO_VIEW_FACE: Readonly<Record<string, CubeFace>> = {
-  u: "U",
-  d: "D",
-  l: "L",
-  r: "R",
-  f: "F",
-  b: "B",
-};
+export interface InitialShareResult {
+  readonly session: SolveSession | null;
+  readonly themeOverride: CubeTheme | null;
+  readonly error: string | null;
+}
 
-function readInitialShareFromUrl(themeStore: ThemeStore): {
-  session: SolveSession | null;
-  themeOverride: CubeTheme | null;
-  error: string | null;
-} {
+export function readInitialShareFromUrl(themeStore: ThemeStore): InitialShareResult {
   if (typeof window === "undefined") {
     return { session: null, themeOverride: null, error: null };
   }
@@ -113,7 +112,7 @@ export interface UseCubeSessionOptions {
   prefs: ViewerPrefs;
   keyboardBlocked: boolean;
   overlayInsetPx?: number;
-  onInitialThemeOverride: (theme: CubeTheme) => void;
+  initialShare: InitialShareResult;
 }
 
 /**
@@ -130,9 +129,8 @@ export function useCubeSession({
   prefs,
   keyboardBlocked,
   overlayInsetPx = 0,
-  onInitialThemeOverride,
+  initialShare,
 }: UseCubeSessionOptions) {
-  const [initialShare] = useState(() => readInitialShareFromUrl(themeStore));
   const [history, setHistory] = useState<PersistedSolveRecord[]>([]);
   const [unreadableHistory, setUnreadableHistory] = useState<UnreadableHistoryEntry[]>([]);
   const [storageAvailable, setStorageAvailable] = useState(true);
@@ -150,6 +148,7 @@ export function useCubeSession({
   const [pausedNoticeMs, setPausedNoticeMs] = useState<number | null>(null);
   const [hintMove, setHintMove] = useState<Move | null>(null);
   const [hintBusy, setHintBusy] = useState(false);
+  const [customScrambleMoves, setCustomScrambleMoves] = useState<Move[] | null>(null);
   const [solveCount, setSolveCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const { copied: shareCopied, share: invokeShare } = useShare({ preferNativeShare: true });
@@ -168,8 +167,16 @@ export function useCubeSession({
   soundEnabledRef.current = prefs.soundEnabled;
   const keyboardShortcutsRef = useRef(prefs.keyboardShortcuts);
   keyboardShortcutsRef.current = prefs.keyboardShortcuts;
+  const shortcutLookup = useMemo(() => buildShortcutLookup(prefs.shortcuts), [prefs.shortcuts]);
+  const shortcutLookupRef = useRef(shortcutLookup);
+  shortcutLookupRef.current = shortcutLookup;
   const pictureModeRef = useRef(prefs.pictureMode);
   pictureModeRef.current = prefs.pictureMode;
+  const scrambleLengthRef = useRef(prefs.scrambleLength);
+  scrambleLengthRef.current = prefs.scrambleLength;
+  const customScrambleRef = useRef<Move[] | null>(customScrambleMoves);
+  customScrambleRef.current = customScrambleMoves;
+  const preCustomSessionRef = useRef<SolveSession | null>(null);
 
   const solveStartPerfRef = useRef<number | null>(null);
   const autoSolvingRef = useRef(false);
@@ -184,13 +191,16 @@ export function useCubeSession({
     }, 2200);
   }, []);
 
-  // Apply URL share theme override + enable ReplayBar once on mount
+  // Enable ReplayBar only for replays (not scramble-only challenges)
   useEffect(() => {
-    if (initialShare.themeOverride) {
-      onInitialThemeOverride(initialShare.themeOverride);
-    }
-    if (initialShare.session !== null && !viewerPrefsStore.get().showReplayBar) {
-      viewerPrefsStore.set({ ...viewerPrefsStore.get(), showReplayBar: true });
+    if (initialShare.session !== null) {
+      if (initialShare.session.entries.length > 0) {
+        if (!viewerPrefsStore.get().showReplayBar) {
+          viewerPrefsStore.set({ ...viewerPrefsStore.get(), showReplayBar: true });
+        }
+      } else {
+        showToast("Loaded shared challenge — twist to start!");
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -252,7 +262,9 @@ export function useCubeSession({
 
   // Persist active session snapshot to IndexedDB whenever session changes
   useEffect(() => {
-    if (!hydrationDoneRef.current || !storageAvailable || initialShare.session !== null) {
+    const isSharedReplay =
+      initialShare.session !== null && initialShare.session.entries.length > 0;
+    if (!hydrationDoneRef.current || !storageAvailable || isSharedReplay) {
       return;
     }
     if (session.scramble.length === 0 && session.entries.length === 0) {
@@ -280,7 +292,7 @@ export function useCubeSession({
 
       if (meta?.intent === "autosolve") {
         if (soundEnabledRef.current) {
-          playTurnClick();
+          playTurnClick(meta.intensity);
         }
         if (meta.batchRemaining === 0) {
           autoSolvingRef.current = false;
@@ -300,10 +312,22 @@ export function useCubeSession({
       }
 
       if (soundEnabledRef.current) {
-        playTurnClick();
+        playTurnClick(meta?.intensity);
       }
       if (meta?.source === "drag") {
         vibrate(10);
+      }
+
+      if (customScrambleRef.current !== null) {
+        if (customScrambleRef.current.length >= 255) {
+          vp?.resetCube(applyMoves(createSolvedCube(), customScrambleRef.current));
+          showToast("Maximum 255 scramble moves reached");
+          return;
+        }
+        const nextMoves = [...customScrambleRef.current, move];
+        customScrambleRef.current = nextMoves;
+        setCustomScrambleMoves(nextMoves);
+        return;
       }
 
       const cur = sessionRef.current;
@@ -395,6 +419,7 @@ export function useCubeSession({
               onStateChange: (nextState, move, _anim, meta) => {
                 handleViewportCommit(nextState, move, meta);
               },
+              onDetentCross: () => vibrate(5),
               onContextLost: () => setContextLost(true),
               onContextRestored: () => setContextLost(false),
             },
@@ -471,12 +496,16 @@ export function useCubeSession({
     viewportRef.current?.setHorizontalOverlayInset(overlayInsetPx);
   }, [overlayInsetPx]);
 
+  useEffect(() => {
+    viewportRef.current?.setHintMove(hintMove);
+  }, [hintMove]);
+
   // Live 60fps WCA timer updating DOM text directly without React re-renders
   useEffect(() => {
     if (session.phase !== "solving" || replayPlaying) {
       if (timerSpanRef.current) {
         timerSpanRef.current.textContent =
-          session.phase === "solved" || session.totalMs > 0
+          session.phase === "solved" || (session.totalMs > 0 && session.cursor > 0)
             ? formatDurationMs(session.totalMs)
             : "0.00s";
       }
@@ -494,7 +523,7 @@ export function useCubeSession({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [timerSpanRef, session.phase, session.totalMs, replayPlaying]);
+  }, [timerSpanRef, session.phase, session.cursor, session.totalMs, replayPlaying]);
 
   const stopReplay = useCallback(() => {
     if (replayTimerRef.current !== null) {
@@ -598,49 +627,6 @@ export function useCubeSession({
     };
   }, [replayPlaying, replayMode, replaySpeed]);
 
-  // Keyboard shortcuts: U D L R F B (Shift = ') and Ctrl/Cmd+Z undo
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!keyboardShortcutsRef.current || autoSolvingRef.current || keyboardBlocked) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "SELECT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
-        event.preventDefault();
-        if (event.shiftKey) {
-          stepToCursor(sessionRef.current.cursor + 1);
-        } else {
-          stepToCursor(sessionRef.current.cursor - 1);
-        }
-        return;
-      }
-
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const face = KEY_TO_VIEW_FACE[event.key.toLowerCase()];
-      if (!face) return;
-
-      event.preventDefault();
-      stopReplay();
-      viewportRef.current?.enqueueViewMove(face, event.shiftKey ? "'" : "", undefined, {
-        source: "key",
-        intent: "user",
-      });
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [keyboardBlocked, stepToCursor, stopReplay]);
-
   const handleScramble = useCallback(() => {
     stopReplay();
     const vp = viewportRef.current;
@@ -648,7 +634,7 @@ export function useCubeSession({
     solverClientRef.current?.warmUp();
     userTouchedSessionRef.current = true;
 
-    const scramble = generateScramble(20);
+    const scramble = generateScramble(scrambleLengthRef.current);
     const fresh = createFreshSession(scramble);
     sessionRef.current = fresh;
     setSession(fresh);
@@ -733,28 +719,13 @@ export function useCubeSession({
     );
   }, [stopReplay]);
 
-  const handleReplayCurrent = useCallback(() => {
-    const cur = sessionRef.current;
-    if (cur.entries.length === 0) return;
-    stopReplay();
-    userTouchedSessionRef.current = true;
-    if (!viewerPrefsStore.get().showReplayBar) {
-      viewerPrefsStore.set({ ...viewerPrefsStore.get(), showReplayBar: true });
-    }
-    const rewound = stepCursor(cur, 0);
-    sessionRef.current = rewound;
-    setSession(rewound);
-    setHintMove(null);
-    viewportRef.current?.resetCube(applyMoves(createSolvedCube(), cur.scramble));
-    setReplayPlaying(true);
-  }, [stopReplay, viewerPrefsStore]);
-
   const handleShare = useCallback(
     async (target?: {
       scramble: readonly Move[];
       entries: readonly SolveSession["entries"][number][];
       totalMs: number;
       assisted: boolean;
+      solved?: boolean;
       theme?: CubeTheme;
     }) => {
       const src = target ?? sessionRef.current;
@@ -775,7 +746,7 @@ export function useCubeSession({
         entries: src.entries,
         totalMs: src.totalMs,
         assisted: src.assisted,
-        solved: target !== undefined || sessionRef.current.phase === "solved",
+        solved: target ? (target.solved ?? target.totalMs > 0) : sessionRef.current.phase === "solved",
         url,
       });
       const outcome = await invokeShare(payload);
@@ -789,9 +760,104 @@ export function useCubeSession({
     [invokeShare, showToast],
   );
 
+  const enterCustomScramble = useCallback(() => {
+    stopReplay();
+    solverClientRef.current?.cancel();
+    autoSolvingRef.current = false;
+    preCustomSessionRef.current = sessionRef.current;
+    customScrambleRef.current = [];
+    setCustomScrambleMoves([]);
+    setHintMove(null);
+    solveStartPerfRef.current = null;
+    viewportRef.current?.resetCube(createSolvedCube());
+  }, [stopReplay]);
+
+  const undoCustomScrambleMove = useCallback(() => {
+    const cur = customScrambleRef.current;
+    if (!cur || cur.length === 0) return;
+    const vp = viewportRef.current;
+    if (!vp || vp.isAnimating()) return;
+    const lastMove = cur[cur.length - 1];
+    const nextMoves = cur.slice(0, -1);
+    customScrambleRef.current = nextMoves;
+    setCustomScrambleMoves(nextMoves);
+    vp.enqueueMove(invertMove(lastMove), 0.14, { source: "program", intent: "silent" });
+  }, []);
+
+  const clearCustomScramble = useCallback(() => {
+    if (customScrambleRef.current === null) return;
+    customScrambleRef.current = [];
+    setCustomScrambleMoves([]);
+    viewportRef.current?.resetCube(createSolvedCube());
+  }, []);
+
+  const applyCustomNotation = useCallback((raw: string): { ok: boolean; error?: string } => {
+    let parsed: Move[];
+    try {
+      parsed = parseMoveSequence(raw);
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Invalid move notation",
+      };
+    }
+    if (parsed.length === 0) {
+      return { ok: false, error: "Enter at least one move (e.g. R U R' F2)" };
+    }
+    if (parsed.length > 255) {
+      return { ok: false, error: "Maximum 255 moves allowed" };
+    }
+    customScrambleRef.current = parsed;
+    setCustomScrambleMoves(parsed);
+    viewportRef.current?.resetCube(applyMoves(createSolvedCube(), parsed));
+    return { ok: true };
+  }, []);
+
+  const cancelCustomScramble = useCallback(() => {
+    const prev = preCustomSessionRef.current ?? createFreshSession();
+    preCustomSessionRef.current = null;
+    customScrambleRef.current = null;
+    setCustomScrambleMoves(null);
+    sessionRef.current = prev;
+    setSession(prev);
+    viewportRef.current?.resetCube(computeSessionState(prev.scramble, prev.entries, prev.cursor));
+  }, []);
+
+  const commitCustomScramble = useCallback(
+    (options?: { share?: boolean }) => {
+      const moves = customScrambleRef.current;
+      if (!moves || moves.length === 0) return;
+      solverClientRef.current?.warmUp();
+      userTouchedSessionRef.current = true;
+      preCustomSessionRef.current = null;
+      customScrambleRef.current = null;
+      setCustomScrambleMoves(null);
+      const fresh = createFreshSession(moves);
+      sessionRef.current = fresh;
+      setSession(fresh);
+      setHintMove(null);
+      solveStartPerfRef.current = null;
+      if (options?.share) {
+        void handleShare({
+          scramble: moves,
+          entries: [],
+          totalMs: 0,
+          assisted: false,
+          solved: false,
+        });
+      }
+    },
+    [handleShare],
+  );
+
   const handleReplayRecord = useCallback(
     (rec: PersistedSolveRecord) => {
       stopReplay();
+      solverClientRef.current?.cancel();
+      autoSolvingRef.current = false;
+      customScrambleRef.current = null;
+      setCustomScrambleMoves(null);
+      preCustomSessionRef.current = null;
       userTouchedSessionRef.current = true;
       if (!viewerPrefsStore.get().showReplayBar) {
         viewerPrefsStore.set({ ...viewerPrefsStore.get(), showReplayBar: true });
@@ -807,9 +873,9 @@ export function useCubeSession({
       sessionRef.current = loaded;
       setSession(loaded);
       setHintMove(null);
+      solveStartPerfRef.current = null;
 
       viewportRef.current?.resetCube(applyMoves(createSolvedCube(), rec.scramble));
-      setReplayPlaying(true);
     },
     [stopReplay, viewerPrefsStore],
   );
@@ -827,6 +893,100 @@ export function useCubeSession({
   const resetCamera = useCallback(() => {
     viewportRef.current?.resetCamera();
   }, []);
+
+  // Customizable keyboard shortcuts (face moves + utility actions)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!keyboardShortcutsRef.current || autoSolvingRef.current || keyboardBlocked) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const combo = eventToShortcutCombo(event);
+      if (!combo) return;
+
+      if (
+        (combo === "Space" || combo === "Enter") &&
+        target?.closest("button, a, summary, [role='button']")
+      ) {
+        return;
+      }
+
+      const action = shortcutLookupRef.current.get(combo);
+      if (!action) return;
+
+      if (action.startsWith("move.")) {
+        const moveTarget = MOVE_SHORTCUT_TARGET[action as FaceMoveShortcutId];
+        event.preventDefault();
+        stopReplay();
+        viewportRef.current?.enqueueViewMove(
+          moveTarget.face,
+          moveTarget.modifier,
+          undefined,
+          { source: "key", intent: "user" },
+        );
+        return;
+      }
+
+      switch (action) {
+        case "action.undo":
+          event.preventDefault();
+          if (customScrambleRef.current !== null) {
+            undoCustomScrambleMove();
+          } else {
+            stepToCursor(sessionRef.current.cursor - 1);
+          }
+          break;
+        case "action.redo":
+          event.preventDefault();
+          if (customScrambleRef.current === null) {
+            stepToCursor(sessionRef.current.cursor + 1);
+          }
+          break;
+        case "action.retry":
+          if (event.repeat || customScrambleRef.current !== null) return;
+          event.preventDefault();
+          handleRetry();
+          break;
+        case "action.newGame":
+          if (event.repeat || customScrambleRef.current !== null) return;
+          event.preventDefault();
+          handleScramble();
+          break;
+        case "action.hint":
+          if (event.repeat || customScrambleRef.current !== null) return;
+          event.preventDefault();
+          void handleHint();
+          break;
+        case "action.resetView":
+          if (event.repeat) return;
+          event.preventDefault();
+          resetCamera();
+          break;
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    keyboardBlocked,
+    stepToCursor,
+    stopReplay,
+    handleScramble,
+    handleHint,
+    handleRetry,
+    resetCamera,
+    undoCustomScrambleMove,
+  ]);
 
   const deleteHistoryRecord = useCallback((rec: PersistedSolveRecord) => {
     setHistory((prev) => prev.filter((item) => item.id !== rec.id));
@@ -881,6 +1041,7 @@ export function useCubeSession({
     pausedNoticeMs,
     hintMove,
     hintBusy,
+    customScrambleMoves,
     toast,
     shareCopied,
     currentlySolved,
@@ -896,10 +1057,15 @@ export function useCubeSession({
     setReplaySpeed,
     stepToCursor,
     handleScramble,
+    enterCustomScramble,
+    undoCustomScrambleMove,
+    clearCustomScramble,
+    applyCustomNotation,
+    cancelCustomScramble,
+    commitCustomScramble,
     handleHint,
     handleAutoSolve,
     handleRetry,
-    handleReplayCurrent,
     handleShare,
     handleReplayRecord,
     handleClearShareError,
