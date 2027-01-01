@@ -222,17 +222,40 @@ export default function TopHud({
             type="button"
             disabled={!canShare}
             onClick={onShare}
-            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-black/10 bg-white/75 px-3 py-1.5 text-sm font-medium shadow-sm backdrop-blur-md transition hover:bg-white/95 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-zinc-900/75 dark:hover:bg-zinc-800/90"
+            className="inline-grid min-h-9 cursor-pointer place-items-center rounded-lg border border-black/10 bg-white/75 px-3 py-1.5 text-sm font-medium shadow-sm backdrop-blur-md transition hover:bg-white/95 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-zinc-900/75 dark:hover:bg-zinc-800/90"
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-              className="h-4 w-4 opacity-75"
+            <span
+              aria-hidden={shareCopied}
+              className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${
+                shareCopied ? "invisible" : ""
+              }`}
             >
-              <path d="M13 4.5a2.5 2.5 0 11.702 1.737L6.97 9.604a2.518 2.518 0 010 .792l6.733 3.367a2.5 2.5 0 11-.671 1.341l-6.733-3.367a2.5 2.5 0 110-3.475l6.733-3.366A2.52 2.52 0 0113 4.5z" />
-            </svg>
-            <span>{shareCopied ? "Copied!" : "Share"}</span>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                className="h-4 w-4 shrink-0 opacity-75"
+              >
+                <path d="M13 4.5a2.5 2.5 0 11.702 1.737L6.97 9.604a2.518 2.518 0 010 .792l6.733 3.367a2.5 2.5 0 11-.671 1.341l-6.733-3.367a2.5 2.5 0 110-3.475l6.733-3.366A2.52 2.52 0 0113 4.5z" />
+              </svg>
+              <span>Share</span>
+            </span>
+            <span
+              aria-hidden={!shareCopied}
+              className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${
+                shareCopied ? "" : "invisible"
+              }`}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                className="h-4 w-4 shrink-0 opacity-75"
+              >
+                <path d="M13 4.5a2.5 2.5 0 11.702 1.737L6.97 9.604a2.518 2.518 0 010 .792l6.733 3.367a2.5 2.5 0 11-.671 1.341l-6.733-3.367a2.5 2.5 0 110-3.475l6.733-3.366A2.52 2.52 0 0113 4.5z" />
+              </svg>
+              <span>Copied!</span>
+            </span>
           </button>
 
           {storageAvailable ? (

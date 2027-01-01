@@ -26,7 +26,6 @@ describe("viewerPrefsStore", () => {
       keyboardShortcuts: true,
       shortcuts: DEFAULT_VIEWER_PREFS.shortcuts,
       pictureMode: false,
-      showControlTips: false,
     });
 
     const customShortcuts = assignShortcut(SPEEDCUBER_SHORTCUTS, "action.retry", null).next;
@@ -46,7 +45,6 @@ describe("viewerPrefsStore", () => {
       keyboardShortcuts: false,
       shortcuts: withHint,
       pictureMode: true,
-      showControlTips: true,
     });
 
     const reloaded = createViewerPrefsStore(storage, { isDesktop: true });
@@ -64,7 +62,6 @@ describe("viewerPrefsStore", () => {
       keyboardShortcuts: false,
       shortcuts: withHint,
       pictureMode: true,
-      showControlTips: true,
     });
   });
 
@@ -106,6 +103,7 @@ describe("viewerPrefsStore", () => {
         showCustomScrambleButton: "yes",
         showFaceLabels: "yes",
         showReplayBar: true,
+        showControlTips: true,
         keyboardShortcuts: "nope",
         shortcuts: {
           "move.R": "BadKeyCombo+",
@@ -134,7 +132,6 @@ describe("viewerPrefsStore", () => {
         "action.hint": "Alt+H",
       },
       pictureMode: false,
-      showControlTips: false,
     });
   });
 });

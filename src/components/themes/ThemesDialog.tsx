@@ -254,12 +254,12 @@ export default function ThemesDialog({
 
   const footer =
     mode === "browse" ? (
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="shrink-0">
           <button
             type="button"
             onClick={() => browseImportInputRef.current?.click()}
-            className="min-h-9 cursor-pointer rounded-xl border border-black/15 px-3 py-1.5 text-xs font-medium transition hover:bg-black/5 active:scale-95 sm:text-sm dark:border-white/15 dark:hover:bg-white/10"
+            className="min-h-9 cursor-pointer whitespace-nowrap rounded-xl border border-black/15 px-3 py-1.5 text-xs font-medium transition hover:bg-black/5 active:scale-95 sm:text-sm dark:border-white/15 dark:hover:bg-white/10"
           >
             Import JSON
           </button>
@@ -275,24 +275,13 @@ export default function ThemesDialog({
             }}
           />
         </div>
-        <div className="flex items-center gap-2">
-          {!activeTheme.builtIn ? (
-            <button
-              type="button"
-              onClick={() => startEdit(activeTheme, false)}
-              className="min-h-9 cursor-pointer rounded-xl border border-black/15 px-3 py-1.5 text-xs font-medium transition hover:bg-black/5 active:scale-95 sm:text-sm dark:border-white/15 dark:hover:bg-white/10"
-            >
-              Edit Current
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => startEdit(activeTheme, true)}
-            className="min-h-9 cursor-pointer rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-500 active:scale-95 sm:text-sm"
-          >
-            + New Theme
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => startEdit(activeTheme, true)}
+          className="min-h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-500 active:scale-95 sm:text-sm"
+        >
+          + New Theme
+        </button>
       </div>
     ) : (
       <div className="flex flex-wrap items-center justify-between gap-2">

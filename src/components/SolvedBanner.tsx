@@ -92,9 +92,20 @@ export default function SolvedBanner({
             <button
               type="button"
               onClick={onShare}
-              className="min-h-8 cursor-pointer rounded-xl border border-black/15 bg-white/75 px-2.5 py-1 text-xs font-medium transition hover:bg-white active:scale-95 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
+              className="inline-grid min-h-8 cursor-pointer place-items-center rounded-xl border border-black/15 bg-white/75 px-2.5 py-1 text-xs font-medium transition hover:bg-white active:scale-95 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
             >
-              {shareCopied ? "Copied!" : "Share"}
+              <span
+                aria-hidden={shareCopied}
+                className={`col-start-1 row-start-1 whitespace-nowrap ${shareCopied ? "invisible" : ""}`}
+              >
+                Share
+              </span>
+              <span
+                aria-hidden={!shareCopied}
+                className={`col-start-1 row-start-1 whitespace-nowrap ${shareCopied ? "" : "invisible"}`}
+              >
+                Copied!
+              </span>
             </button>
             <button
               type="button"

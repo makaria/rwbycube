@@ -467,23 +467,3 @@ export function formatShortcutDisplay(combo: ShortcutCombo, isMac = isMacPlatfor
   labels.push(formattedKey);
   return labels.join("+");
 }
-
-export function formatControlTipsShortcuts(map: ShortcutMap, isMac = isMacPlatform()): string {
-  const preset = detectShortcutPreset(map);
-  const parts: string[] = [];
-
-  if (preset === "standard") {
-    parts.push("Keys: U D L R F B (Shift = ')");
-  } else if (preset === "speedcuber") {
-    parts.push("Keys: Speedcuber (I/K J/F D/E H/G S/L W/O)");
-  } else {
-    parts.push("Keys: Custom");
-  }
-
-  const undo = map["action.undo"];
-  if (undo) {
-    parts.push(`${formatShortcutDisplay(undo, isMac)} Undo`);
-  }
-
-  return parts.join(" · ");
-}

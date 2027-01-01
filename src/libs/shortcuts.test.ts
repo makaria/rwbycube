@@ -7,7 +7,6 @@ import {
   buildShortcutLookup,
   detectShortcutPreset,
   eventToShortcutCombo,
-  formatControlTipsShortcuts,
   formatShortcutDisplay,
   isValidShortcutCombo,
   normalizeShortcutCombo,
@@ -134,17 +133,6 @@ describe("shortcuts", () => {
       expect(formatShortcutDisplay("Mod+Shift+Z", false)).toBe("Ctrl+Shift+Z");
       expect(formatShortcutDisplay("Shift+R", false)).toBe("Shift+R");
       expect(formatShortcutDisplay("Numpad4", false)).toBe("Num4");
-    });
-
-    it("formats control tips summary dynamically", () => {
-      expect(formatControlTipsShortcuts(STANDARD_SHORTCUTS, true)).toBe(
-        "Keys: U D L R F B (Shift = ') · ⌘Z Undo",
-      );
-      expect(formatControlTipsShortcuts(SPEEDCUBER_SHORTCUTS, false)).toBe(
-        "Keys: Speedcuber (I/K J/F D/E H/G S/L W/O) · Ctrl+Z Undo",
-      );
-      const custom = assignShortcut(STANDARD_SHORTCUTS, "action.undo", null).next;
-      expect(formatControlTipsShortcuts(custom, false)).toBe("Keys: Custom");
     });
   });
 });

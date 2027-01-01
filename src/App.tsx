@@ -10,7 +10,6 @@ import TopHud from "./components/TopHud.tsx";
 import { readInitialShareFromUrl, useCubeSession } from "./hooks/useCubeSession.ts";
 import { useMediaQuery } from "./hooks/useMediaQuery.ts";
 import { deleteFaceImage } from "./libs/imageStore.ts";
-import { formatControlTipsShortcuts } from "./libs/shortcuts.ts";
 import { createViewerPrefsStore, type ViewerPrefs } from "./libs/viewerPrefs.ts";
 import { ThemeStore, type CubeTheme } from "./themes/index.ts";
 import { extractThemeImageKeys, findOrphanedImageKeys } from "./themes/themeDraft.ts";
@@ -322,15 +321,6 @@ export default function App() {
             onOpenThemes={() => setActivePanel("themes")}
             onOpenSettings={() => setActivePanel("settings")}
           />
-
-          {prefs.showControlTips ? (
-            <p className="hidden rounded-full border border-black/10 bg-white/70 px-3.5 py-1 text-center text-xs font-medium opacity-80 shadow-sm backdrop-blur-md sm:block [@media(max-height:520px)]:hidden dark:border-white/15 dark:bg-zinc-900/70">
-              Drag a face to twist · Drag background to orbit
-              {prefs.keyboardShortcuts
-                ? ` · ${formatControlTipsShortcuts(prefs.shortcuts)}`
-                : ""}
-            </p>
-          ) : null}
         </footer>
       </div>
 

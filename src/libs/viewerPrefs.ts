@@ -23,7 +23,6 @@ export interface ViewerPrefs {
   readonly keyboardShortcuts: boolean;
   readonly shortcuts: ShortcutMap;
   readonly pictureMode: boolean;
-  readonly showControlTips: boolean;
 }
 
 export const DEFAULT_VIEWER_PREFS: ViewerPrefs = {
@@ -40,7 +39,6 @@ export const DEFAULT_VIEWER_PREFS: ViewerPrefs = {
   keyboardShortcuts: true,
   shortcuts: DEFAULT_SHORTCUTS,
   pictureMode: false,
-  showControlTips: false,
 };
 
 export function detectDesktopViewport(): boolean {
@@ -130,11 +128,6 @@ function parseViewerPrefs(raw: unknown, defaults: ViewerPrefs): ViewerPrefs | nu
       ? candidate.pictureMode
       : defaults.pictureMode;
 
-  const showControlTips =
-    typeof candidate.showControlTips === "boolean"
-      ? candidate.showControlTips
-      : defaults.showControlTips;
-
   return {
     cameraMode,
     lightingMode,
@@ -149,7 +142,6 @@ function parseViewerPrefs(raw: unknown, defaults: ViewerPrefs): ViewerPrefs | nu
     keyboardShortcuts,
     shortcuts,
     pictureMode,
-    showControlTips,
   };
 }
 
