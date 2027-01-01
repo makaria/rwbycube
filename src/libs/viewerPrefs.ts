@@ -2,9 +2,13 @@ import type { CameraMode, LightingMode } from "../scene/index.ts";
 import { reportRestoreIssue } from "./restoreNotice.ts";
 import { createJsonStore, type JsonStore, type StorageLike } from "./store.ts";
 
+export type ScrambleLength = 6 | 12 | 20;
+
 export interface ViewerPrefs {
   readonly cameraMode: CameraMode;
   readonly lightingMode: LightingMode;
+  readonly scrambleLength: ScrambleLength;
+  readonly showCustomScrambleButton: boolean;
   readonly soundEnabled: boolean;
   readonly showActionBar: boolean;
   readonly showHintButton: boolean;
@@ -17,8 +21,10 @@ export interface ViewerPrefs {
 }
 
 export const DEFAULT_VIEWER_PREFS: ViewerPrefs = {
-  cameraMode: "orbit",
+  cameraMode: "free-tumble",
   lightingMode: "studio",
+  scrambleLength: 20,
+  showCustomScrambleButton: false,
   soundEnabled: false,
   showActionBar: true,
   showHintButton: true,
@@ -47,6 +53,18 @@ function parseViewerPrefs(raw: unknown): ViewerPrefs | null {
     candidate.lightingMode === "unlit"
       ? candidate.lightingMode
       : DEFAULT_VIEWER_PREFS.lightingMode;
+
+  const scrambleLength: ScrambleLength =
+    candidate.scrambleLength === 6 ||
+    candidate.scrambleLength === 12 ||
+    candidate.scrambleLength === 20
+      ? candidate.scrambleLength
+      : DEFAULT_VIEWER_PREFS.scrambleLength;
+
+  const showCustomScrambleButton =
+    typeof candidate.showCustomScrambleButton === "boolean"
+      ? candidate.showCustomScrambleButton
+      : DEFAULT_VIEWER_PREFS.showCustomScrambleButton;
 
   const soundEnabled =
     typeof candidate.soundEnabled === "boolean"
@@ -96,6 +114,8 @@ function parseViewerPrefs(raw: unknown): ViewerPrefs | null {
   return {
     cameraMode,
     lightingMode,
+    scrambleLength,
+    showCustomScrambleButton,
     soundEnabled,
     showActionBar,
     showHintButton,

@@ -1,4 +1,4 @@
-import type { ViewerPrefs } from "../libs/viewerPrefs.ts";
+import type { ScrambleLength, ViewerPrefs } from "../libs/viewerPrefs.ts";
 import type { LightingMode } from "../scene/index.ts";
 import SettingSwitch from "./SettingSwitch.tsx";
 import PanelSurface from "./PanelSurface.tsx";
@@ -33,6 +33,28 @@ const LIGHTING_OPTIONS: ReadonlyArray<{
   },
 ];
 
+const SCRAMBLE_LENGTH_OPTIONS: ReadonlyArray<{
+  value: ScrambleLength;
+  label: string;
+  hint: string;
+}> = [
+  {
+    value: 6,
+    label: "Easy (6)",
+    hint: "Short 6-move scrambles — quick warmups and learning picture themes.",
+  },
+  {
+    value: 12,
+    label: "Medium (12)",
+    hint: "Balanced 12-move scrambles for relaxed casual solves.",
+  },
+  {
+    value: 20,
+    label: "WCA (20)",
+    hint: "Standard 20-move competition-style scrambles.",
+  },
+];
+
 export default function SettingsDialog({
   open,
   variant = "sheet",
@@ -42,6 +64,8 @@ export default function SettingsDialog({
 }: SettingsDialogProps) {
   const activeLightingHint =
     LIGHTING_OPTIONS.find((opt) => opt.value === prefs.lightingMode)?.hint ?? "";
+  const activeScrambleHint =
+    SCRAMBLE_LENGTH_OPTIONS.find((opt) => opt.value === prefs.scrambleLength)?.hint ?? "";
 
   return (
     <PanelSurface
@@ -78,6 +102,31 @@ export default function SettingsDialog({
           <p className="text-xs opacity-70">{activeLightingHint}</p>
         </section>
 
+        <section aria-label="Scramble length" className="space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
+          <span className="block font-medium">New Game Scramble Length</span>
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-black/[0.05] p-1 dark:bg-white/[0.06]">
+            {SCRAMBLE_LENGTH_OPTIONS.map((option) => {
+              const active = prefs.scrambleLength === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onUpdatePrefs({ scrambleLength: option.value })}
+                  className={
+                    active
+                      ? "min-h-9 cursor-pointer rounded-lg bg-white px-2 py-1.5 text-xs font-semibold shadow-sm dark:bg-zinc-800"
+                      : "min-h-9 cursor-pointer rounded-lg px-2 py-1.5 text-xs font-medium opacity-70 transition hover:opacity-100"
+                  }
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs opacity-70">{activeScrambleHint}</p>
+        </section>
+
         <section aria-label="Controls and audio" className="space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
           <div className="text-xs font-semibold tracking-wide uppercase opacity-60">
             Controls &amp; Audio
@@ -108,6 +157,12 @@ export default function SettingsDialog({
           <div className="text-xs font-semibold tracking-wide uppercase opacity-60">
             Interface
           </div>
+          <SettingSwitch
+            label="Custom Scramble Button"
+            description="Show a Custom button in the top bar to manually twist or paste a starting scramble you can play and share."
+            checked={prefs.showCustomScrambleButton}
+            onChange={(next) => onUpdatePrefs({ showCustomScrambleButton: next })}
+          />
           <SettingSwitch
             label="Action Bar"
             description="Show Undo, Redo, Retry, and Assist controls below the cube."

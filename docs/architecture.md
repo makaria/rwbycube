@@ -35,7 +35,7 @@
 - **Dark Sticker Legibility**: Cubie bodies use satin charcoal (`#1b1d22`) with chamfered `RoundedBoxGeometry` catching `RoomEnvironment` IBL reflections, while stickers use glossy `clearcoat` so Blake's `#111111` face remains crisp in both light and dark UI modes.
 - **Demand-Driven Render Loop**: `requestRender()` schedules frames only while `needsRender` is true, `controls.update()` is damping, or a camera reset tween is active—sleeping at 0% GPU when idle.
 - **Resource & Lifecycle Hygiene**: DPR capped at `2`, `dt` clamped to `<= 0.05s`, shared geometries/materials, explicit `.dispose()` on theme changes and unmount, `webglcontextlost` / `webglcontextrestored` recovery, and responsive distance framing from `min(vFOV, hFOV)`.
-- **Camera Modes**: Standard `OrbitControls` (`"orbit"`, default) keeps `+Y` upright; opt-in `ArcballControls` (`"free-tumble"`) removes pole lock. Restoring `"orbit"` resets `camera.up` to `(0, 1, 0)`.
+- **Camera Modes**: Smooth trackball `ArcballControls` (`"free-tumble"`, default, lazily imported with `dampingFactor: 8`) removes pole lock for natural 3D inspection; pole-locked `OrbitControls` (`"orbit"`) remains available as a Settings toggle and resets `camera.up` to `(0, 1, 0)`.
 
 ---
 

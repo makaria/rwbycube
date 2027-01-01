@@ -17,6 +17,8 @@ export interface DragSliceCandidate {
   readonly sign: -1 | 1;
   readonly screenDirX: number;
   readonly screenDirY: number;
+  /** Projected screen pixels per radian along the tangent direction (clamped for touch ergonomics). */
+  readonly pxPerRad: number;
 }
 
 const _p0 = new THREE.Vector3();
@@ -117,12 +119,15 @@ export function resolveDragSlice(params: {
     const rawSign = axis === "x" ? _rotVec.x : axis === "y" ? _rotVec.y : _rotVec.z;
     const sign: -1 | 1 = rawSign >= 0 ? 1 : -1;
 
+    const pxPerRad = Math.max(70, Math.min(135, len * 1.05));
+
     bestCandidate = {
       axis,
       layer: cubiePos[axisIdx],
       sign,
       screenDirX: sx,
       screenDirY: sy,
+      pxPerRad,
     };
   }
 

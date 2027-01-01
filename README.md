@@ -14,12 +14,12 @@ pnpm build      # typecheck + production bundle into dist/
 
 ## Features
 
-- **Interactive 3D Controls**: Drag any face directly in 3D space (raycasting + screen-space tangent projection) or use camera-relative keyboard moves (`U D L R F B`, `Shift` for `'`, `Ctrl/Cmd+Z` undo).
-- **Camera, Lighting & Layout**: Standard `OrbitControls` or opt-in `Free-Tumble` (`ArcballControls`), `Studio` / `Glossy` / `Off (Unlit)` lighting, toggleable Action Bar / Replay Bar / Control Tips, and responsive desktop sidebar / mobile bottom-sheet panels.
-- **Speedcubing & Replay**: Live WCA-style timer, TPS, unified IndexedDB `PB / Ao5 / Ao12` history (excluding Auto-Solve runs), timestamped move-lap replay (`Smart`, `Exact`, `Study` pacing), and compact `?r=v1_...` URL sharing.
-- **Kociemba + Supercube Solver**: Persistent Web Worker solver powering **Hint** and **Solve**, including 2,048-state center orientation alignment for Picture Mode and image themes.
+- **Interactive 3D Controls**: Drag any face directly in 3D space with 1:1 sticker-pinned projection, smoothed flick velocity, critically damped spring snap, 0ms chained flicks, layered speedcube Web Audio SFX, or camera-relative keyboard moves (`U D L R F B`, `Shift` for `'`, `Ctrl/Cmd+Z` undo).
+- **Camera, Lighting & Layout**: Default `Free-Tumble` (`ArcballControls`, lazily loaded) or pole-locked `OrbitControls`, `Studio` / `Glossy` / `Off (Unlit)` lighting, toggleable Action Bar / Replay Bar / Control Tips, vertical mobile Top HUD rail, and responsive desktop sidebar / mobile bottom-sheet panels.
+- **Speedcubing, Custom Starts & Replay**: Live WCA-style timer, TPS, scramble length presets (`Easy 6` / `Medium 12` / `WCA 20`), optional manual **Custom Scramble** crafting mode (twist by hand or paste WCA notation, play or share as a challenge link), unified IndexedDB `PB / Ao5 / Ao12` history (excluding Auto-Solve runs), timestamped move-lap replay (`Smart`, `Exact`, `Study` pacing), and compact `?r=v1_...` URL sharing.
+- **Kociemba + Supercube Solver**: Persistent Web Worker solver powering **Hint** (with a pulsing 3D curved arrow directly on the cube) and **Solve**, including 2,048-state center orientation alignment for Picture Mode and image themes.
 - **Custom Themes & RWBY Chibi 3×3 Picture Mode**: Built-in `RWBY (Cinder & Ozpin)`, `RWBY Chibi (3×3 Picture)` (transparent character portraits), and `Classic` presets, plus a dedicated Themes editor with live 3D preview, adjustable `Cell Gap` (`0%–100%`), per-theme `Face Labels` and `Auto-Align Centers on Solve`, IndexedDB image uploads, and JSON import/export.
-- **Installable Cross-Platform PWA**: Generated base-aware `manifest.webmanifest`, crisp PNG/SVG/maskable/Apple touch icons with `?v=<hash>` versioning, revisioned offline precache Service Worker (`dist/sw.js`), and persistent storage request.
+- **Installable Cross-Platform PWA**: Generated base-aware `manifest.webmanifest`, crisp opaque PNG/maskable icons, root `apple-touch-icon.png` (clean query-string-free URLs for Safari), revisioned offline precache Service Worker (`dist/sw.js`) with waiting-update prompt, and persistent storage request.
 
 ## Deployment & Hooks
 
@@ -29,6 +29,7 @@ pnpm build      # typecheck + production bundle into dist/
 
 ## Documentation
 
+- [docs/course/README.md](docs/course/README.md) — 10-lesson code-by-code course to learn Three.js & `rwbycube`
 - [docs/architecture.md](docs/architecture.md) — 4-layer 3D architecture & milestones
 - [docs/threejs-best-practices.md](docs/threejs-best-practices.md) — Three.js patterns & guardrails
 - [src/engine/solver/README.md](src/engine/solver/README.md) — Kociemba Two-Phase solver & Worker design

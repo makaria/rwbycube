@@ -8,21 +8,23 @@ Standalone Three.js rendering layer (zero React imports). Reads canonical `CubeS
 | :--- | :--- |
 | `CubeViewport.ts` | Orchestrates `Scene`, `PerspectiveCamera`, `WebGLRenderer`, camera/lighting modes, zoom-preserving resize framing, and demand-driven rendering. |
 | `CubeViewport.framing.test.ts` | Pure-Node Vitest suite for `computeIdealCameraDistance`, `computeRescaledCameraDistance`, and `computeDrawingBufferSize`. |
-| `sliceAnimator.ts` | Queues slice turns with `MoveIntent` (`user \| silent \| autosolve`), rotates 9 cubies via `pivot.attach()`, runs `alignCentersSmoothly()`, and snaps zero-alloc to canonical `CubeState`. |
+| `sliceAnimator.ts` | Queues slice turns with `MoveIntent` (`user \| silent \| autosolve`), rotates 9 cubies via `pivot.attach()`, displays an amber rim highlight on the dragged slice, settles drags with critically damped spring inertia, exposes `flushActiveTurn()` for 0ms chained flicks, runs `alignCentersSmoothly()`, and snaps zero-alloc to canonical `CubeState`. |
 | `sliceAnimator.test.ts` | Pure-Node Vitest suite for slice animation, `MoveIntent` propagation, and smooth center alignment. |
-| `camera/cameraController.ts` | Switches between `OrbitControls` (`"orbit"`, default) and lazily imported `ArcballControls` (`"free-tumble"`), restores `camera.up`, and runs `syncAfterResize()`. |
+| `camera/cameraController.ts` | Switches between lazily imported `ArcballControls` (`"free-tumble"`, default, `dampingFactor: 8`) and pole-locked `OrbitControls` (`"orbit"`), restores `camera.up`, and runs `syncAfterResize()`. |
 | `camera/viewBasis.ts` | Maps viewer-relative faces (`U/D/L/R/F/B` on screen) to canonical cube faces from the camera's quaternion. |
 | `camera/viewBasis.test.ts` | Pure-Node Vitest suite for camera-basis face mapping. |
-| `interaction/dragController.ts` | Raycaster state machine (`IDLE → DRAG_PENDING → DRAG_SLICE`) with cached rect + 12-triangle hover box proxy. |
-| `interaction/dragMath.ts` | Projects 2D pointer drag deltas onto 3D face tangents to select slice axis and rotation sign. |
+| `interaction/dragController.ts` | Raycaster state machine (`IDLE → DRAG_PENDING → DRAG_SLICE`) with pointer-aware thresholds, 8-slot smoothed velocity window, detent haptics, 0ms chained flick flushing, cached rect, and 12-triangle hover box proxy. |
+| `interaction/dragMath.ts` | Projects 2D pointer drag deltas onto 3D face tangents to select slice axis, rotation sign, and clamped screen-scaled `pxPerRad`. |
 | `interaction/dragMath.test.ts` | Pure-Node Vitest suite for raycast drag tangent projection. |
+| `hintArrow.ts` | Dual-layer glowing 3D curved arrow for the active `Hint` move: face-mounted when facing the camera, automatically switching to a camera-facing outer-rim arrow for back/bottom faces and middle slices. |
+| `hintArrow.test.ts` | Pure-Node Vitest suite for `HintArrowEffect` move switching, visibility, and disposal. |
 | `solveBurst.ts` | Lightweight `THREE.Points` solve celebration burst (`DynamicDrawUsage` positions) colored with the active theme's 6 faces. |
 | `solveBurst.test.ts` | Pure-Node Vitest suite for `SolveBurstEffect` usage hint, animation lifecycle, and disposal. |
 | `cube/cubeGeometry.ts` | Configurable `computeCubeGapMetrics()` + lazy 3×3 sliced UV geometries + spherical inner core + 26-cubie mesh hierarchy (`createCubeMeshRig`). |
 | `cube/cubeGeometry.test.ts` | Pure-Node Vitest suite verifying spherical core clearances and gap metrics. |
 | `cube/cubeMaterials.ts` | PBR (`MeshPhysicalMaterial`) + Unlit (`MeshBasicMaterial`) material bank, per-face async texture generations, transparent PNG compositing, 3×3 UV layouts, pill face-label overlays, and `.dispose()`. |
 | `cube/cubeMaterials.test.ts` | Pure-Node Vitest suite for aspect-preserving `computeContainDrawRect`. |
-| `studioLighting.ts` | Switchable `studio` / `glossy` / `unlit` lighting via lazily baked 64px `RoomEnvironment` IBL + Hemisphere/Directional lights. |
+| `studioLighting.ts` | Switchable `studio` / `glossy` / `unlit` lighting via lazily baked 64px `RoomEnvironment` IBL + Hemisphere/Directional lights + camera-grounded soft contact shadow. |
 | `mathBridge.ts` | Zero-alloc conversion of Layer A `RotationMatrix3` → `THREE.Quaternion` and `MoveSpec` → `{ axis, angle }`. |
 | `mathBridge.test.ts` | Pure-Node Vitest parity check verifying all 27 moves against Three.js quaternions. |
 

@@ -7,11 +7,41 @@ export interface StudioLightingRig {
   warmEnvironment(): void;
   rebakeEnvironment(): void;
   setMode(mode: LightingMode): void;
+  updateShadow(camera: THREE.PerspectiveCamera): void;
   dispose(): void;
 }
 
 export interface StudioLightingOptions {
   deferEnvironmentBake?: boolean;
+}
+
+function createSoftShadowTexture(): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, 4, half, half, half);
+  grad.addColorStop(0, "rgba(0, 0, 0, 1)");
+  grad.addColorStop(0.55, "rgba(0, 0, 0, 0.35)");
+  grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function isDarkScheme(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches === true
+  );
 }
 
 /**
@@ -36,6 +66,34 @@ export function setupStudioLighting(
   fillLight.position.set(-6, -4, -5);
 
   scene.add(hemiLight, keyLight, fillLight);
+
+  const shadowTex = createSoftShadowTexture();
+  const shadowGeo = new THREE.PlaneGeometry(4.4, 1.45);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    map: shadowTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: isDarkScheme() ? 0.36 : 0.2,
+  });
+  const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+  shadowMesh.name = "cube-contact-shadow";
+  shadowMesh.renderOrder = -1;
+  shadowMesh.visible = shadowTex !== null && initialMode !== "unlit";
+  scene.add(shadowMesh);
+
+  const _camRight = new THREE.Vector3();
+  const _camUp = new THREE.Vector3();
+  const _camForward = new THREE.Vector3();
+
+  const syncShadowVisibility = (mode: LightingMode): void => {
+    if (!shadowTex || mode === "unlit") {
+      shadowMesh.visible = false;
+      return;
+    }
+    shadowMesh.visible = true;
+    shadowMat.opacity = isDarkScheme() ? 0.36 : 0.2;
+  };
 
   const applyEnvironmentIntensity = (mode: LightingMode): void => {
     if (!envRenderTarget || mode === "unlit") {
@@ -62,6 +120,7 @@ export function setupStudioLighting(
 
   const applyMode = (mode: LightingMode, bakeIfNeeded: boolean): void => {
     currentMode = mode;
+    syncShadowVisibility(mode);
     if (mode === "unlit") {
       scene.environment = null;
       hemiLight.intensity = 0;
@@ -107,12 +166,24 @@ export function setupStudioLighting(
     setMode(mode: LightingMode) {
       applyMode(mode, true);
     },
+    updateShadow(camera: THREE.PerspectiveCamera) {
+      if (!shadowMesh.visible) return;
+      camera.matrixWorld.extractBasis(_camRight, _camUp, _camForward);
+      shadowMesh.position
+        .copy(_camUp)
+        .multiplyScalar(-2.15)
+        .addScaledVector(_camForward, -1.1);
+      shadowMesh.quaternion.copy(camera.quaternion);
+    },
     dispose() {
       disposed = true;
-      scene.remove(hemiLight, keyLight, fillLight);
+      scene.remove(hemiLight, keyLight, fillLight, shadowMesh);
       scene.environment = null;
       envRenderTarget?.dispose();
       envRenderTarget = null;
+      shadowGeo.dispose();
+      shadowMat.dispose();
+      shadowTex?.dispose();
     },
   };
 }

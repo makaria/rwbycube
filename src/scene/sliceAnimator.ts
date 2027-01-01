@@ -17,6 +17,7 @@ export interface CommitMeta {
   readonly source: "drag" | "key" | "program";
   readonly intent: MoveIntent;
   readonly dragMs?: number;
+  readonly intensity?: number;
   readonly batchRemaining?: number;
   readonly batchTotal?: number;
 }
@@ -30,6 +31,12 @@ interface QueuedTurn {
   batchTotal?: number;
 }
 
+interface ActiveSpring {
+  angle: number;
+  velocity: number;
+  targetAngle: number;
+}
+
 interface ActiveTurn {
   move: Move | null;
   axis: THREE.Vector3;
@@ -39,6 +46,7 @@ interface ActiveTurn {
   duration: number;
   attachedCubies: THREE.Group[];
   meta: CommitMeta;
+  spring?: ActiveSpring;
 }
 
 interface ActiveDrag {
@@ -80,7 +88,9 @@ function prefersReducedMotion(): boolean {
 export class SliceAnimator {
   private readonly cubeRig: CubeMeshRig;
   private readonly pivot = new THREE.Group();
+  private readonly dragHighlight: THREE.LineSegments;
   private readonly axisVec = new THREE.Vector3();
+  private readonly dragAxisVec = new THREE.Vector3();
   private readonly slerpQuat = new THREE.Quaternion();
   private readonly onCommit?: (nextState: CubeState, move: Move, meta: CommitMeta) => void;
 
@@ -98,6 +108,19 @@ export class SliceAnimator {
     this.cubeRig = cubeRig;
     this.state = initialState;
     this.onCommit = onCommit;
+    const highlightBox = new THREE.BoxGeometry(1, 1, 1);
+    const highlightEdges = new THREE.EdgesGeometry(highlightBox);
+    highlightBox.dispose();
+    const highlightMaterial = new THREE.LineBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+    });
+    this.dragHighlight = new THREE.LineSegments(highlightEdges, highlightMaterial);
+    this.dragHighlight.name = "active-slice-highlight";
+    this.dragHighlight.visible = false;
+    this.pivot.add(this.dragHighlight);
     this.cubeRig.cubeGroup.add(this.pivot);
     this.snapMeshesToState(initialState);
   }
@@ -140,6 +163,7 @@ export class SliceAnimator {
       this.active = null;
     }
     if (this.drag) {
+      this.dragHighlight.visible = false;
       this.detachCubies(this.drag.attachedCubies);
       this.drag = null;
     }
@@ -199,6 +223,39 @@ export class SliceAnimator {
       this.drag !== null ||
       this.centerAlign !== null
     );
+  }
+
+  hasQueuedTurns(): boolean {
+    return this.queue.length > 0;
+  }
+
+  /**
+   * Immediately finishes and commits an in-flight single turn or center-align tween
+   * so rapid consecutive drags start with zero lockout.
+   */
+  flushActiveTurn(): boolean {
+    if (this.active !== null && this.queue.length === 0) {
+      const committedMove = this.active.move;
+      const meta = this.active.meta;
+      this.detachCubies(this.active.attachedCubies);
+      this.active = null;
+
+      if (committedMove !== null) {
+        this.state = applyMove(this.state, committedMove);
+        this.snapMeshesToState(this.state);
+        this.onCommit?.(this.state, committedMove, meta);
+      } else {
+        this.snapMeshesToState(this.state);
+      }
+      return true;
+    }
+    if (this.centerAlign !== null) {
+      const refOrient = this.centerAlign.refOrient;
+      this.centerAlign = null;
+      this.commitAlignedCenters(refOrient);
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -265,6 +322,17 @@ export class SliceAnimator {
       return false;
     }
     const attachedCubies = this.attachLayerToPivot(axis, layer);
+    if (axis === "x") {
+      this.dragHighlight.position.set(layer, 0, 0);
+      this.dragHighlight.scale.set(0.99, 3.01, 3.01);
+    } else if (axis === "y") {
+      this.dragHighlight.position.set(0, layer, 0);
+      this.dragHighlight.scale.set(3.01, 0.99, 3.01);
+    } else {
+      this.dragHighlight.position.set(0, 0, layer);
+      this.dragHighlight.scale.set(3.01, 3.01, 0.99);
+    }
+    this.dragHighlight.visible = true;
     this.drag = { axis, layer, angle: 0, attachedCubies };
     return true;
   }
@@ -280,13 +348,21 @@ export class SliceAnimator {
     this.pivot.quaternion.setFromAxisAngle(this.axisVec, angleRad);
   }
 
-  finishDrag(targetQuarterTurns: -1 | 0 | 1 | 2, move: Move | null, dragMs: number): void {
+  finishDrag(
+    targetQuarterTurns: -1 | 0 | 1 | 2,
+    move: Move | null,
+    dragMs: number,
+    releaseVelocity = 0,
+  ): void {
     if (!this.drag) return;
     const { axis, angle, attachedCubies } = this.drag;
     this.drag = null;
+    this.dragHighlight.visible = false;
 
+    const clampedVel = Math.max(-22, Math.min(22, Number.isFinite(releaseVelocity) ? releaseVelocity : 0));
+    const intensity = Math.min(1, Math.max(0.3, Math.abs(clampedVel) / 10));
     const targetAngle = targetQuarterTurns * (Math.PI / 2);
-    const meta: CommitMeta = { source: "drag", intent: "user", dragMs };
+    const meta: CommitMeta = { source: "drag", intent: "user", dragMs, intensity };
 
     if (prefersReducedMotion()) {
       this.detachCubies(attachedCubies);
@@ -300,7 +376,7 @@ export class SliceAnimator {
       return;
     }
 
-    const axisVector = new THREE.Vector3(
+    this.dragAxisVec.set(
       axis === "x" ? 1 : 0,
       axis === "y" ? 1 : 0,
       axis === "z" ? 1 : 0,
@@ -308,13 +384,18 @@ export class SliceAnimator {
 
     this.active = {
       move,
-      axis: axisVector,
+      axis: this.dragAxisVec,
       startAngle: angle,
       targetAngle,
       elapsed: 0,
-      duration: 0.11,
+      duration: 0.45,
       attachedCubies,
       meta,
+      spring: {
+        angle,
+        velocity: clampedVel,
+        targetAngle,
+      },
     };
   }
 
@@ -374,6 +455,7 @@ export class SliceAnimator {
    */
   update(dt: number): boolean {
     if (this.drag) return false;
+
     if (this.centerAlign) {
       this.centerAlign.elapsed += dt;
       const t = Math.min(1, this.centerAlign.elapsed / this.centerAlign.duration);
@@ -402,15 +484,39 @@ export class SliceAnimator {
     }
 
     this.active.elapsed += dt;
-    const t = Math.min(1, this.active.elapsed / this.active.duration);
-    const eased = 1 - Math.pow(1 - t, 3); // Cubic ease-out
-    const angle =
-      this.active.startAngle + (this.active.targetAngle - this.active.startAngle) * eased;
+    let angle: number;
+    let finished: boolean;
+
+    if (this.active.spring) {
+      const spring = this.active.spring;
+      const steps = Math.max(1, Math.ceil(dt / 0.008));
+      const h = dt / steps;
+      const k = 520;
+      const c = 45.6; // Critically damped (ζ ≈ 1.0) so flicks carry momentum with zero bounce.
+
+      for (let i = 0; i < steps; i++) {
+        const acc = k * (spring.targetAngle - spring.angle) - c * spring.velocity;
+        spring.velocity += acc * h;
+        spring.angle += spring.velocity * h;
+      }
+
+      angle = spring.angle;
+      finished =
+        (Math.abs(spring.targetAngle - spring.angle) < 0.003 &&
+          Math.abs(spring.velocity) < 0.04) ||
+        this.active.elapsed >= 0.45;
+    } else {
+      const t = Math.min(1, this.active.elapsed / this.active.duration);
+      const eased = 1 - Math.pow(1 - t, 3); // Cubic ease-out
+      angle =
+        this.active.startAngle + (this.active.targetAngle - this.active.startAngle) * eased;
+      finished = t >= 1;
+    }
 
     this.axisVec.copy(this.active.axis);
     this.pivot.quaternion.setFromAxisAngle(this.axisVec, angle);
 
-    if (t >= 1) {
+    if (finished) {
       const committedMove = this.active.move;
       const meta = this.active.meta;
       this.detachCubies(this.active.attachedCubies);
@@ -431,6 +537,9 @@ export class SliceAnimator {
   dispose(): void {
     this.queue.length = 0;
     this.detachActiveOrDrag();
+    this.pivot.remove(this.dragHighlight);
+    this.dragHighlight.geometry.dispose();
+    (this.dragHighlight.material as THREE.Material).dispose();
     this.cubeRig.cubeGroup.remove(this.pivot);
   }
 }

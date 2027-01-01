@@ -3,7 +3,8 @@ const PRECACHE_MANIFEST = /* __PRECACHE_MANIFEST__ */ [];
 
 const PRECACHE_PREFIX = "rwbycube-precache-";
 const PRECACHE_NAME = `${PRECACHE_PREFIX}${SW_REVISION}`;
-const RUNTIME_CACHE_NAME = "rwbycube-runtime-v1";
+const RUNTIME_PREFIX = "rwbycube-runtime-";
+const RUNTIME_CACHE_NAME = `${RUNTIME_PREFIX}${SW_REVISION}`;
 const PRECACHE_CONCURRENCY = 3;
 
 function normalizePath(pathname) {
@@ -135,7 +136,11 @@ self.addEventListener("activate", (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((key) => key.startsWith(PRECACHE_PREFIX) && key !== PRECACHE_NAME)
+          .filter(
+            (key) =>
+              (key.startsWith(PRECACHE_PREFIX) && key !== PRECACHE_NAME) ||
+              (key.startsWith(RUNTIME_PREFIX) && key !== RUNTIME_CACHE_NAME),
+          )
           .map((key) => caches.delete(key)),
       );
       await self.clients.claim();
@@ -149,11 +154,6 @@ self.addEventListener("message", (event) => {
 
   if (data.type === "SKIP_WAITING") {
     event.waitUntil(self.skipWaiting());
-    return;
-  }
-
-  if (data.type === "GET_VERSION") {
-    event.ports?.[0]?.postMessage({ revision: SW_REVISION });
   }
 });
 
@@ -166,7 +166,16 @@ self.addEventListener("fetch", (event) => {
   if (!isWithinScope(url, scope)) return;
 
   const relPath = getRelativePath(url, scope);
-  if (relPath === "sw.js" || relPath === "pwa-version.json") return;
+  if (
+    relPath === "sw.js" ||
+    relPath === "pwa-version.json" ||
+    relPath === "robots.txt" ||
+    relPath === "llms.txt" ||
+    relPath?.startsWith(".well-known/") ||
+    relPath?.endsWith(".map")
+  ) {
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(

@@ -10,8 +10,10 @@ describe("viewerPrefsStore", () => {
     expect(store.get()).toEqual(DEFAULT_VIEWER_PREFS);
 
     store.set({
-      cameraMode: "free-tumble",
+      cameraMode: "orbit",
       lightingMode: "unlit",
+      scrambleLength: 12,
+      showCustomScrambleButton: true,
       soundEnabled: true,
       showActionBar: false,
       showHintButton: false,
@@ -25,8 +27,10 @@ describe("viewerPrefsStore", () => {
 
     const reloaded = createViewerPrefsStore(storage);
     expect(reloaded.get()).toEqual({
-      cameraMode: "free-tumble",
+      cameraMode: "orbit",
       lightingMode: "unlit",
+      scrambleLength: 12,
+      showCustomScrambleButton: true,
       soundEnabled: true,
       showActionBar: false,
       showHintButton: false,
@@ -46,6 +50,8 @@ describe("viewerPrefsStore", () => {
       JSON.stringify({
         cameraMode: "invalid-mode",
         lightingMode: "glossy",
+        scrambleLength: 99,
+        showCustomScrambleButton: "yes",
         showFaceLabels: "yes",
         showReplayBar: true,
         keyboardShortcuts: "nope",
@@ -54,8 +60,10 @@ describe("viewerPrefsStore", () => {
 
     const store = createViewerPrefsStore(storage);
     expect(store.get()).toEqual({
-      cameraMode: "orbit",
+      cameraMode: "free-tumble",
       lightingMode: "glossy",
+      scrambleLength: 20,
+      showCustomScrambleButton: false,
       soundEnabled: false,
       showActionBar: true,
       showHintButton: true,
