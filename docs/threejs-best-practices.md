@@ -90,7 +90,7 @@ Comprehensive reference for building a smooth, leak-free, 60fps Three.js game (t
 - **Reuse `Raycaster` and `Vector2` instances** (never allocate on `pointermove`).
 - **Raycast only pickable sticker/cubie meshes**, not helpers or background props.
 - **Transform hit normals to world space** via `hit.face.normal.clone().transformDirection(hit.object.matrixWorld)` before projecting a 2D drag vector onto the two candidate slice tangent axes.
-- **Use a drag threshold (`6–8px`)**: Enter `DRAG_PENDING` on `pointerdown` over a cubie and lock into `DRAG_SLICE` only after movement exceeds `6–8px` (so taps and micro-jitters don’t fire accidental turns).
+- **Use pointer-aware drag thresholds (`7px` mouse / `10px` touch)**: Enter `DRAG_PENDING` on `pointerdown` over a cubie and lock into `DRAG_SLICE` only after movement exceeds `7px` (mouse) or `10px` (touch) so taps and micro-jitters don’t fire accidental turns.
 
 ---
 
