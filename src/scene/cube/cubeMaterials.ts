@@ -146,6 +146,7 @@ export class CubeMaterialBank {
   private readonly faceGeneration = new Map<CubeFace, number>();
   private readonly loader = new THREE.TextureLoader();
   private readonly maxAnisotropy: number;
+  private readonly defaultOnTextureReady?: () => void;
 
   private lightingMode: LightingMode;
 
@@ -154,9 +155,11 @@ export class CubeMaterialBank {
     options?: {
       maxAnisotropy?: number;
       lightingMode?: LightingMode;
+      onTextureReady?: () => void;
     },
   ) {
     this.maxAnisotropy = Math.max(1, options?.maxAnisotropy ?? 1);
+    this.defaultOnTextureReady = options?.onTextureReady;
     this.lightingMode = options?.lightingMode ?? "studio";
 
     this.pbrBodyMaterial = new THREE.MeshPhysicalMaterial({
@@ -309,6 +312,7 @@ export class CubeMaterialBank {
 
   applyTheme(theme: CubeTheme, onTextureReady?: () => void): void {
     const showLabels = Boolean(theme.showFaceLabels);
+    const notifyReady = onTextureReady ?? this.defaultOnTextureReady;
 
     for (const face of CUBE_FACES) {
       const faceTheme = theme.faces[face];
@@ -340,10 +344,10 @@ export class CubeMaterialBank {
           const idbKey = imageSrc.slice(4);
           void loadFaceImage(idbKey).then((dataUrl) => {
             if (!dataUrl || generation !== this.faceGeneration.get(face)) return;
-            this.loadTextureUrl(face, dataUrl, faceTheme.color, generation, onTextureReady, overlay);
+            this.loadTextureUrl(face, dataUrl, faceTheme.color, generation, notifyReady, overlay);
           });
         } else {
-          this.loadTextureUrl(face, imageSrc, faceTheme.color, generation, onTextureReady, overlay);
+          this.loadTextureUrl(face, imageSrc, faceTheme.color, generation, notifyReady, overlay);
         }
       } else if (showLabels) {
         const labelTex = createFaceLabelTexture(

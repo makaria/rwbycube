@@ -1,6 +1,9 @@
+import { useState } from "react";
+import { detectShortcutPreset } from "../libs/shortcuts.ts";
 import type { ScrambleLength, ViewerPrefs } from "../libs/viewerPrefs.ts";
 import type { LightingMode } from "../scene/index.ts";
 import SettingSwitch from "./SettingSwitch.tsx";
+import ShortcutEditor from "./ShortcutEditor.tsx";
 import PanelSurface from "./PanelSurface.tsx";
 
 interface SettingsDialogProps {
@@ -9,6 +12,7 @@ interface SettingsDialogProps {
   onClose: () => void;
   prefs: ViewerPrefs;
   onUpdatePrefs: (patch: Partial<ViewerPrefs>) => void;
+  onShortcutRecordingChange?: (recording: boolean) => void;
 }
 
 const LIGHTING_OPTIONS: ReadonlyArray<{
@@ -61,11 +65,16 @@ export default function SettingsDialog({
   onClose,
   prefs,
   onUpdatePrefs,
+  onShortcutRecordingChange,
 }: SettingsDialogProps) {
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const activeLightingHint =
     LIGHTING_OPTIONS.find((opt) => opt.value === prefs.lightingMode)?.hint ?? "";
   const activeScrambleHint =
     SCRAMBLE_LENGTH_OPTIONS.find((opt) => opt.value === prefs.scrambleLength)?.hint ?? "";
+  const preset = detectShortcutPreset(prefs.shortcuts);
+  const presetLabel =
+    preset === "standard" ? "Standard" : preset === "speedcuber" ? "Speedcuber" : "Custom";
 
   return (
     <PanelSurface
@@ -199,10 +208,49 @@ export default function SettingsDialog({
           />
           <SettingSwitch
             label="Keyboard Shortcuts"
-            description="Allow U/D/L/R/F/B move keys and Ctrl/Cmd+Z undo."
+            description="Enable customizable keyboard shortcuts for face turns and actions."
             checked={prefs.keyboardShortcuts}
-            onChange={(next) => onUpdatePrefs({ keyboardShortcuts: next })}
+            onChange={(next) => {
+              if (!next) setShortcutsOpen(false);
+              onUpdatePrefs({ keyboardShortcuts: next });
+            }}
           />
+          {prefs.keyboardShortcuts ? (
+            <>
+              <button
+                type="button"
+                aria-expanded={shortcutsOpen}
+                onClick={() => setShortcutsOpen((prev) => !prev)}
+                className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-black/10 bg-black/[0.03] px-3 py-1.5 text-xs font-medium transition hover:bg-black/[0.06] active:scale-[0.99] dark:border-white/10 dark:bg-white/[0.04] dark:hover:bg-white/[0.07]"
+              >
+                <span>Customize Shortcuts</span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  <span className="rounded-full bg-black/[0.08] px-2 py-0.5 text-[10px] leading-none font-semibold dark:bg-white/[0.12]">
+                    {presetLabel}
+                  </span>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    className={`h-4 w-4 opacity-65 transition-transform ${shortcutsOpen ? "rotate-180" : ""}`}
+                  >
+                    <path
+                      fillRule="evenodd"
+                      d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                      clipRule="evenodd"
+                    />
+                  </svg>
+                </span>
+              </button>
+              {shortcutsOpen ? (
+                <ShortcutEditor
+                  shortcuts={prefs.shortcuts}
+                  onChange={(next) => onUpdatePrefs({ shortcuts: next })}
+                  onRecordingChange={onShortcutRecordingChange}
+                />
+              ) : null}
+            </>
+          ) : null}
           <SettingSwitch
             label="Control Tips"
             description="Show the bottom drag, orbit, and keyboard shortcut hint bar."

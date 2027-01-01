@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { computeContainDrawRect } from "./cubeMaterials.ts";
+import * as THREE from "three";
+import { describe, expect, it, vi } from "vitest";
+import { RWBY_CHIBI_THEME } from "../../themes/index.ts";
+import { CubeMaterialBank, computeContainDrawRect } from "./cubeMaterials.ts";
 
 describe("scene/cubeMaterials", () => {
   it("computes aspect-preserving contain draw rectangles", () => {
@@ -33,5 +35,35 @@ describe("scene/cubeMaterials", () => {
       drawW: 512,
       drawH: 512,
     });
+  });
+
+  it("invokes constructor onTextureReady callback for initial image themes", () => {
+    const callbacks: Array<(tex: THREE.Texture) => void> = [];
+    const loadSpy = vi
+      .spyOn(THREE.TextureLoader.prototype, "load")
+      .mockImplementation((_url, onLoad) => {
+        if (onLoad) callbacks.push(onLoad);
+        return new THREE.Texture();
+      });
+
+    try {
+      const onTextureReady = vi.fn();
+      const bank = new CubeMaterialBank(RWBY_CHIBI_THEME, { onTextureReady });
+      expect(callbacks).toHaveLength(6);
+
+      // Simulate subsequent setTheme(sameTheme) call without a callback:
+      // signatures match so no duplicate load is triggered.
+      bank.applyTheme(RWBY_CHIBI_THEME);
+      expect(callbacks).toHaveLength(6);
+
+      for (const cb of callbacks) {
+        cb(new THREE.Texture());
+      }
+      expect(onTextureReady).toHaveBeenCalledTimes(6);
+
+      bank.dispose();
+    } finally {
+      loadSpy.mockRestore();
+    }
   });
 });

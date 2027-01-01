@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { formatDurationMs } from "../libs/format.ts";
+import { formatShortcutDisplay, isMacPlatform, type ShortcutMap } from "../libs/shortcuts.ts";
 
 export type PanelId = "themes" | "history" | "settings";
 
@@ -21,6 +22,7 @@ export interface TopHudProps {
   storageAvailable: boolean;
   historyCount: number;
   activePanel: PanelId | null;
+  shortcuts: ShortcutMap;
   onNewGame: () => void;
   onEnterCustomScramble: () => void;
   onRetry: () => void;
@@ -52,6 +54,7 @@ export default function TopHud({
   storageAvailable,
   historyCount,
   activePanel,
+  shortcuts,
   onNewGame,
   onEnterCustomScramble,
   onRetry,
@@ -60,6 +63,9 @@ export default function TopHud({
   onShare,
   onTogglePanel,
 }: TopHudProps) {
+  const isMac = isMacPlatform();
+  const withShortcut = (label: string, combo: string | null) =>
+    combo ? `${label} (${formatShortcutDisplay(combo, isMac)})` : label;
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 sm:items-center sm:p-4">
       <div className="pointer-events-auto flex min-w-0 items-center gap-2">
@@ -100,7 +106,7 @@ export default function TopHud({
           disabled={animating || inCustomScramble}
           onClick={onNewGame}
           aria-label="New Game"
-          title="New Game (Scramble)"
+          title={withShortcut("New Game (Scramble)", shortcuts["action.newGame"])}
           className={`inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold shadow-sm backdrop-blur-md transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3 sm:text-sm ${
             currentlySolved
               ? "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
@@ -146,7 +152,10 @@ export default function TopHud({
             disabled={!canRetry || animating || inCustomScramble}
             onClick={onRetry}
             aria-label={hasScramble ? "Retry current scramble" : "Retry — reset to solved cube"}
-            title={hasScramble ? "Retry Scramble" : "Reset Cube"}
+            title={withShortcut(
+              hasScramble ? "Retry Scramble" : "Reset Cube",
+              shortcuts["action.retry"],
+            )}
             className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-black/10 bg-white/75 px-2 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md transition hover:bg-white/95 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:px-3 sm:text-sm dark:border-white/15 dark:bg-zinc-900/75 dark:hover:bg-zinc-800/90"
           >
             <svg
@@ -169,7 +178,7 @@ export default function TopHud({
           type="button"
           onClick={onResetCamera}
           aria-label="Reset View"
-          title="Reset View"
+          title={withShortcut("Reset View", shortcuts["action.resetView"])}
           className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-black/10 bg-white/75 px-2 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md transition hover:bg-white/95 active:scale-95 sm:px-3 sm:text-sm dark:border-white/15 dark:bg-zinc-900/75 dark:hover:bg-zinc-800/90"
         >
           <svg

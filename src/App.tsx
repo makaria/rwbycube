@@ -7,9 +7,10 @@ import PWAUpdatePrompt from "./components/PWAUpdatePrompt.tsx";
 import ReplayBar from "./components/ReplayBar.tsx";
 import SolvedBanner from "./components/SolvedBanner.tsx";
 import TopHud from "./components/TopHud.tsx";
-import { useCubeSession } from "./hooks/useCubeSession.ts";
+import { readInitialShareFromUrl, useCubeSession } from "./hooks/useCubeSession.ts";
 import { useMediaQuery } from "./hooks/useMediaQuery.ts";
 import { deleteFaceImage } from "./libs/imageStore.ts";
+import { formatControlTipsShortcuts } from "./libs/shortcuts.ts";
 import { createViewerPrefsStore, type ViewerPrefs } from "./libs/viewerPrefs.ts";
 import { ThemeStore, type CubeTheme } from "./themes/index.ts";
 import { extractThemeImageKeys, findOrphanedImageKeys } from "./themes/themeDraft.ts";
@@ -23,14 +24,18 @@ const themeStore = new ThemeStore();
 const viewerPrefsStore = createViewerPrefsStore();
 
 export default function App() {
+  const [initialShare] = useState(() => readInitialShareFromUrl(themeStore));
   const [themes, setThemes] = useState<CubeTheme[]>(() => themeStore.listThemes());
-  const [activeTheme, setActiveTheme] = useState<CubeTheme>(() => themeStore.getActiveTheme());
+  const [activeTheme, setActiveTheme] = useState<CubeTheme>(
+    () => initialShare.themeOverride ?? themeStore.getActiveTheme(),
+  );
   const [previewTheme, setPreviewTheme] = useState<CubeTheme | null>(null);
   const [prefs, setPrefs] = useState<ViewerPrefs>(() => viewerPrefsStore.get());
 
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const [activePanel, setActivePanel] = useState<"themes" | "history" | "settings" | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [recordingShortcut, setRecordingShortcut] = useState(false);
 
   const stageRef = useRef<HTMLElement | null>(null);
   const timerSpanRef = useRef<HTMLSpanElement | null>(null);
@@ -106,9 +111,9 @@ export default function App() {
     activeTheme,
     displayedTheme,
     prefs,
-    keyboardBlocked: guideOpen || (!isDesktop && activePanel !== null),
+    keyboardBlocked: guideOpen || recordingShortcut || (!isDesktop && activePanel !== null),
     overlayInsetPx: isDesktop && activePanel !== null ? 400 : 0,
-    onInitialThemeOverride: setActiveTheme,
+    initialShare,
   });
 
   const togglePanel = useCallback((panel: "themes" | "history" | "settings") => {
@@ -150,11 +155,12 @@ export default function App() {
           inCustomScramble={customScrambleMoves !== null}
           canRetry={canRetry}
           hasScramble={hasScramble}
-          canShare={session.entries.length > 0 || session.scramble.length > 0}
+          canShare={customScrambleMoves === null && (session.entries.length > 0 || session.scramble.length > 0)}
           shareCopied={shareCopied}
           storageAvailable={storageAvailable}
           historyCount={history.length}
           activePanel={activePanel}
+          shortcuts={prefs.shortcuts}
           onNewGame={handleScramble}
           onEnterCustomScramble={enterCustomScramble}
           onRetry={handleRetry}
@@ -294,6 +300,7 @@ export default function App() {
                   hintBusy={hintBusy}
                   showHintButton={prefs.showHintButton}
                   showSolveButton={prefs.showSolveButton}
+                  shortcuts={prefs.shortcuts}
                   onUndo={() => stepToCursor(session.cursor - 1)}
                   onRedo={() => stepToCursor(session.cursor + 1)}
                   onRetry={handleRetry}
@@ -307,7 +314,7 @@ export default function App() {
           <MobileBottomBar
             storageAvailable={storageAvailable}
             historyCount={history.length}
-            canShare={session.entries.length > 0 || session.scramble.length > 0}
+            canShare={customScrambleMoves === null && (session.entries.length > 0 || session.scramble.length > 0)}
             shareCopied={shareCopied}
             activeSheet={activePanel}
             onShare={() => void handleShare()}
@@ -318,15 +325,19 @@ export default function App() {
 
           {prefs.showControlTips ? (
             <p className="hidden rounded-full border border-black/10 bg-white/70 px-3.5 py-1 text-center text-xs font-medium opacity-80 shadow-sm backdrop-blur-md sm:block [@media(max-height:520px)]:hidden dark:border-white/15 dark:bg-zinc-900/70">
-              Drag a face to twist · Drag background to orbit · Keys: U D L R F B (Shift = &apos;)
-              · Ctrl/Cmd+Z Undo
+              Drag a face to twist · Drag background to orbit
+              {prefs.keyboardShortcuts
+                ? ` · ${formatControlTipsShortcuts(prefs.shortcuts)}`
+                : ""}
             </p>
           ) : null}
         </footer>
       </div>
 
       <Suspense fallback={null}>
-        {guideOpen ? <GuideDialog open onClose={() => setGuideOpen(false)} /> : null}
+        {guideOpen ? (
+          <GuideDialog open shortcuts={prefs.shortcuts} onClose={() => setGuideOpen(false)} />
+        ) : null}
 
         {activePanel === "settings" ? (
           <SettingsDialog
@@ -335,6 +346,7 @@ export default function App() {
             onClose={closePanel}
             prefs={prefs}
             onUpdatePrefs={updatePrefs}
+            onShortcutRecordingChange={setRecordingShortcut}
           />
         ) : null}
 

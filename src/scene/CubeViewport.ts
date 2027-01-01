@@ -238,6 +238,11 @@ export class CubeViewport {
     this.materials = new CubeMaterialBank(options.theme, {
       maxAnisotropy: Math.min(4, this.renderer.capabilities.getMaxAnisotropy()),
       lightingMode,
+      onTextureReady: () => {
+        if (this.disposed || !this.cubeRig) return;
+        this.cubeRig.syncMaterials(this.materials);
+        this.requestRender();
+      },
     });
     this.cubeRig = createCubeMeshRig(
       options.state,

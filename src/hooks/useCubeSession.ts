@@ -23,7 +23,6 @@ import {
   recordMove,
   scaleGapMs,
   stepCursor,
-  type CubeFace,
   type Move,
   type ReplayMode,
   type SolveSession,
@@ -32,6 +31,12 @@ import { playSolvedChime, playTurnClick, vibrate } from "../libs/audio.ts";
 import { createCubePersistence } from "../libs/cubePersistence.ts";
 import { formatDurationMs } from "../libs/format.ts";
 import { formatSolveSharePayload } from "../libs/share.ts";
+import {
+  MOVE_SHORTCUT_TARGET,
+  buildShortcutLookup,
+  eventToShortcutCombo,
+  type FaceMoveShortcutId,
+} from "../libs/shortcuts.ts";
 import type { PersistedSolveRecord, UnreadableHistoryEntry } from "../libs/solveHistory.ts";
 import type { JsonStore } from "../libs/store.ts";
 import type { ViewerPrefs } from "../libs/viewerPrefs.ts";
@@ -49,20 +54,13 @@ import { useShare } from "./useShare.ts";
 
 const cubePersistence = createCubePersistence();
 
-const KEY_TO_VIEW_FACE: Readonly<Record<string, CubeFace>> = {
-  u: "U",
-  d: "D",
-  l: "L",
-  r: "R",
-  f: "F",
-  b: "B",
-};
+export interface InitialShareResult {
+  readonly session: SolveSession | null;
+  readonly themeOverride: CubeTheme | null;
+  readonly error: string | null;
+}
 
-function readInitialShareFromUrl(themeStore: ThemeStore): {
-  session: SolveSession | null;
-  themeOverride: CubeTheme | null;
-  error: string | null;
-} {
+export function readInitialShareFromUrl(themeStore: ThemeStore): InitialShareResult {
   if (typeof window === "undefined") {
     return { session: null, themeOverride: null, error: null };
   }
@@ -114,7 +112,7 @@ export interface UseCubeSessionOptions {
   prefs: ViewerPrefs;
   keyboardBlocked: boolean;
   overlayInsetPx?: number;
-  onInitialThemeOverride: (theme: CubeTheme) => void;
+  initialShare: InitialShareResult;
 }
 
 /**
@@ -131,9 +129,8 @@ export function useCubeSession({
   prefs,
   keyboardBlocked,
   overlayInsetPx = 0,
-  onInitialThemeOverride,
+  initialShare,
 }: UseCubeSessionOptions) {
-  const [initialShare] = useState(() => readInitialShareFromUrl(themeStore));
   const [history, setHistory] = useState<PersistedSolveRecord[]>([]);
   const [unreadableHistory, setUnreadableHistory] = useState<UnreadableHistoryEntry[]>([]);
   const [storageAvailable, setStorageAvailable] = useState(true);
@@ -170,6 +167,9 @@ export function useCubeSession({
   soundEnabledRef.current = prefs.soundEnabled;
   const keyboardShortcutsRef = useRef(prefs.keyboardShortcuts);
   keyboardShortcutsRef.current = prefs.keyboardShortcuts;
+  const shortcutLookup = useMemo(() => buildShortcutLookup(prefs.shortcuts), [prefs.shortcuts]);
+  const shortcutLookupRef = useRef(shortcutLookup);
+  shortcutLookupRef.current = shortcutLookup;
   const pictureModeRef = useRef(prefs.pictureMode);
   pictureModeRef.current = prefs.pictureMode;
   const scrambleLengthRef = useRef(prefs.scrambleLength);
@@ -191,11 +191,8 @@ export function useCubeSession({
     }, 2200);
   }, []);
 
-  // Apply URL share theme override + enable ReplayBar only for replays (not scramble-only challenges)
+  // Enable ReplayBar only for replays (not scramble-only challenges)
   useEffect(() => {
-    if (initialShare.themeOverride) {
-      onInitialThemeOverride(initialShare.themeOverride);
-    }
     if (initialShare.session !== null) {
       if (initialShare.session.entries.length > 0) {
         if (!viewerPrefsStore.get().showReplayBar) {
@@ -630,55 +627,6 @@ export function useCubeSession({
     };
   }, [replayPlaying, replayMode, replaySpeed]);
 
-  // Keyboard shortcuts: U D L R F B (Shift = ') and Ctrl/Cmd+Z undo
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!keyboardShortcutsRef.current || autoSolvingRef.current || keyboardBlocked) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "SELECT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
-        event.preventDefault();
-        if (customScrambleRef.current !== null) {
-          if (!event.shiftKey) {
-            undoCustomScrambleMoveRef.current();
-          }
-          return;
-        }
-        if (event.shiftKey) {
-          stepToCursor(sessionRef.current.cursor + 1);
-        } else {
-          stepToCursor(sessionRef.current.cursor - 1);
-        }
-        return;
-      }
-
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const face = KEY_TO_VIEW_FACE[event.key.toLowerCase()];
-      if (!face) return;
-
-      event.preventDefault();
-      stopReplay();
-      viewportRef.current?.enqueueViewMove(face, event.shiftKey ? "'" : "", undefined, {
-        source: "key",
-        intent: "user",
-      });
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [keyboardBlocked, stepToCursor, stopReplay]);
-
   const handleScramble = useCallback(() => {
     stopReplay();
     const vp = viewportRef.current;
@@ -836,9 +784,6 @@ export function useCubeSession({
     vp.enqueueMove(invertMove(lastMove), 0.14, { source: "program", intent: "silent" });
   }, []);
 
-  const undoCustomScrambleMoveRef = useRef(undoCustomScrambleMove);
-  undoCustomScrambleMoveRef.current = undoCustomScrambleMove;
-
   const clearCustomScramble = useCallback(() => {
     if (customScrambleRef.current === null) return;
     customScrambleRef.current = [];
@@ -948,6 +893,100 @@ export function useCubeSession({
   const resetCamera = useCallback(() => {
     viewportRef.current?.resetCamera();
   }, []);
+
+  // Customizable keyboard shortcuts (face moves + utility actions)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!keyboardShortcutsRef.current || autoSolvingRef.current || keyboardBlocked) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const combo = eventToShortcutCombo(event);
+      if (!combo) return;
+
+      if (
+        (combo === "Space" || combo === "Enter") &&
+        target?.closest("button, a, summary, [role='button']")
+      ) {
+        return;
+      }
+
+      const action = shortcutLookupRef.current.get(combo);
+      if (!action) return;
+
+      if (action.startsWith("move.")) {
+        const moveTarget = MOVE_SHORTCUT_TARGET[action as FaceMoveShortcutId];
+        event.preventDefault();
+        stopReplay();
+        viewportRef.current?.enqueueViewMove(
+          moveTarget.face,
+          moveTarget.modifier,
+          undefined,
+          { source: "key", intent: "user" },
+        );
+        return;
+      }
+
+      switch (action) {
+        case "action.undo":
+          event.preventDefault();
+          if (customScrambleRef.current !== null) {
+            undoCustomScrambleMove();
+          } else {
+            stepToCursor(sessionRef.current.cursor - 1);
+          }
+          break;
+        case "action.redo":
+          event.preventDefault();
+          if (customScrambleRef.current === null) {
+            stepToCursor(sessionRef.current.cursor + 1);
+          }
+          break;
+        case "action.retry":
+          if (event.repeat || customScrambleRef.current !== null) return;
+          event.preventDefault();
+          handleRetry();
+          break;
+        case "action.newGame":
+          if (event.repeat || customScrambleRef.current !== null) return;
+          event.preventDefault();
+          handleScramble();
+          break;
+        case "action.hint":
+          if (event.repeat || customScrambleRef.current !== null) return;
+          event.preventDefault();
+          void handleHint();
+          break;
+        case "action.resetView":
+          if (event.repeat) return;
+          event.preventDefault();
+          resetCamera();
+          break;
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    keyboardBlocked,
+    stepToCursor,
+    stopReplay,
+    handleScramble,
+    handleHint,
+    handleRetry,
+    resetCamera,
+    undoCustomScrambleMove,
+  ]);
 
   const deleteHistoryRecord = useCallback((rec: PersistedSolveRecord) => {
     setHistory((prev) => prev.filter((item) => item.id !== rec.id));
