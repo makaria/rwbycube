@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { loadFaceImage, resizeImageFileToDataUrl } from "../../libs/imageStore.ts";
 import {
-  deleteFaceImage,
-  loadFaceImage,
-  resizeImageFileToDataUrl,
-  saveFaceImage,
-} from "../../libs/imageStore.ts";
-import { CUBE_FACES, type CubeFace, type CubeTheme } from "../../themes/index.ts";
-import {
+  CUBE_FACES,
+  ThemeDraftSession,
   createThemeDraft,
-  findOrphanedImageKeys,
-  parseImportedThemeJson,
-} from "../../themes/themeDraft.ts";
+  serializeThemeJson,
+  type CubeFace,
+  type CubeTheme,
+  type ThemeStore,
+} from "../../themes/index.ts";
 import PanelSurface from "../PanelSurface.tsx";
 import ThemeBrowser from "./ThemeBrowser.tsx";
 import ThemeEditor from "./ThemeEditor.tsx";
@@ -19,66 +17,54 @@ interface ThemesDialogProps {
   open: boolean;
   variant?: "sheet" | "sidebar";
   onClose: () => void;
+  themeStore: ThemeStore;
   themes: readonly CubeTheme[];
   activeTheme: CubeTheme;
   onSelectTheme: (themeId: string) => void;
   onPreviewTheme: (theme: CubeTheme | null) => void;
-  onSaveTheme: (theme: CubeTheme) => void;
-  onDeleteTheme: (themeId: string) => void;
-}
-
-function deleteIdbKeys(keys: Iterable<string>): void {
-  for (const key of keys) {
-    void deleteFaceImage(key);
-  }
 }
 
 export default function ThemesDialog({
   open,
   variant = "sheet",
   onClose,
+  themeStore,
   themes,
   activeTheme,
   onSelectTheme,
   onPreviewTheme,
-  onSaveTheme,
-  onDeleteTheme,
 }: ThemesDialogProps) {
   const browseImportInputRef = useRef<HTMLInputElement | null>(null);
-  const uploadedKeysRef = useRef<Set<string>>(new Set());
-  const removedKeysRef = useRef<Set<string>>(new Set());
+  const draftSessionRef = useRef<ThemeDraftSession | null>(null);
 
   const [mode, setMode] = useState<"browse" | "edit">("browse");
   const [isNewTheme, setIsNewTheme] = useState(true);
-  const [initialDraft, setInitialDraft] = useState<CubeTheme>(() => createThemeDraft(activeTheme));
   const [draft, setDraft] = useState<CubeTheme>(() => createThemeDraft(activeTheme));
+  const [isDirty, setIsDirty] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [imagePreviews, setImagePreviews] = useState<Record<string, string>>({});
 
-  const cleanupUnsavedEdit = () => {
-    deleteIdbKeys(uploadedKeysRef.current);
-    uploadedKeysRef.current.clear();
-    removedKeysRef.current.clear();
+  const cancelDraftSession = () => {
+    draftSessionRef.current?.cancel();
+    draftSessionRef.current = null;
     onPreviewTheme(null);
   };
 
   useEffect(() => {
     if (!open) {
-      cleanupUnsavedEdit();
+      cancelDraftSession();
       setMode("browse");
       setConfirmDelete(false);
       setErrorMsg(null);
+      setIsDirty(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   useEffect(() => {
     return () => {
-      deleteIdbKeys(uploadedKeysRef.current);
-      uploadedKeysRef.current.clear();
-      removedKeysRef.current.clear();
-      onPreviewTheme(null);
+      cancelDraftSession();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -86,10 +72,11 @@ export default function ThemesDialog({
   useEffect(() => {
     if (!open || mode !== "edit") return;
     let cancelled = false;
+    const loader = themeStore.getImageStore()?.load ?? loadFaceImage;
     for (const faceKey of CUBE_FACES) {
       const src = draft.faces[faceKey].image?.src;
       if (!src || !src.startsWith("idb:") || imagePreviews[src]) continue;
-      void loadFaceImage(src.slice(4)).then((dataUrl) => {
+      void loader(src.slice(4)).then((dataUrl) => {
         if (!cancelled && dataUrl) {
           setImagePreviews((prev) => (prev[src] ? prev : { ...prev, [src]: dataUrl }));
         }
@@ -98,124 +85,92 @@ export default function ThemesDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, mode, draft.faces, imagePreviews]);
+  }, [open, mode, draft.faces, imagePreviews, themeStore]);
 
-  const startEdit = (source: CubeTheme, forceNew: boolean) => {
-    const cloned = createThemeDraft(source, forceNew);
-    uploadedKeysRef.current.clear();
-    removedKeysRef.current.clear();
-    setIsNewTheme(forceNew || Boolean(source.builtIn));
-    setInitialDraft(cloned);
-    setDraft(cloned);
-    setErrorMsg(null);
-    setConfirmDelete(false);
-    setMode("edit");
-    onPreviewTheme(cloned);
-  };
-
-  const updateDraft = (next: CubeTheme) => {
+  const syncFromSession = (session: ThemeDraftSession) => {
+    const next = session.getDraft();
     setDraft(next);
+    setIsDirty(session.isDirty());
     onPreviewTheme(next);
   };
 
-  const handleReset = () => {
-    deleteIdbKeys(uploadedKeysRef.current);
-    uploadedKeysRef.current.clear();
-    removedKeysRef.current.clear();
-    setDraft(initialDraft);
+  const startEdit = (source: CubeTheme, forceNew: boolean) => {
+    cancelDraftSession();
+    const session = new ThemeDraftSession(source, themeStore, { forceNew });
+    draftSessionRef.current = session;
+    setIsNewTheme(forceNew || Boolean(source.builtIn));
     setErrorMsg(null);
     setConfirmDelete(false);
-    onPreviewTheme(initialDraft);
+    setMode("edit");
+    syncFromSession(session);
+  };
+
+  const updateDraft = (next: CubeTheme) => {
+    const session = draftSessionRef.current;
+    if (!session) return;
+    session.setDraft(next);
+    syncFromSession(session);
+  };
+
+  const handleReset = () => {
+    const session = draftSessionRef.current;
+    if (!session) return;
+    session.reset();
+    setErrorMsg(null);
+    setConfirmDelete(false);
+    syncFromSession(session);
   };
 
   const handleCancelEdit = () => {
-    cleanupUnsavedEdit();
+    cancelDraftSession();
     setErrorMsg(null);
     setConfirmDelete(false);
+    setIsDirty(false);
     setMode("browse");
   };
 
   const handleSaveEdit = () => {
-    const nextThemes = [...themes.filter((t) => t.id !== draft.id), draft];
-    const orphaned = findOrphanedImageKeys(removedKeysRef.current, nextThemes);
-    deleteIdbKeys(orphaned);
-    removedKeysRef.current.clear();
-    uploadedKeysRef.current.clear();
+    const session = draftSessionRef.current;
+    if (!session) return;
+    session.commit();
+    draftSessionRef.current = null;
     onPreviewTheme(null);
-    onSaveTheme(draft);
     setErrorMsg(null);
     setConfirmDelete(false);
+    setIsDirty(false);
     setMode("browse");
   };
 
   const handleDialogClose = () => {
-    cleanupUnsavedEdit();
+    cancelDraftSession();
     setMode("browse");
+    setIsDirty(false);
     onClose();
   };
 
   const handleUploadImage = async (face: CubeFace, file: File) => {
+    const session = draftSessionRef.current;
+    if (!session) return;
     try {
       setErrorMsg(null);
       const dataUrl = await resizeImageFileToDataUrl(file, 512);
-      const imageKey = `${draft.id}:${face}:${Date.now().toString(36)}`;
-      await saveFaceImage(imageKey, dataUrl);
-      uploadedKeysRef.current.add(imageKey);
-      const idbSrc = `idb:${imageKey}`;
-      setImagePreviews((prev) => ({ ...prev, [idbSrc]: dataUrl }));
-
-      const cur = draft.faces[face];
-      if (cur.image?.src.startsWith("idb:")) {
-        const oldKey = cur.image.src.slice(4);
-        if (uploadedKeysRef.current.has(oldKey)) {
-          uploadedKeysRef.current.delete(oldKey);
-          void deleteFaceImage(oldKey);
-        } else {
-          removedKeysRef.current.add(oldKey);
-        }
-      }
-
-      updateDraft({
-        ...draft,
-        faces: {
-          ...draft.faces,
-          [face]: {
-            ...cur,
-            image: {
-              src: `idb:${imageKey}`,
-              alt: cur.label,
-              layout: cur.image?.layout ?? "full-face",
-            },
-          },
-        },
-      });
+      const { imageSrc } = await session.uploadFaceImage(face, dataUrl);
+      setImagePreviews((prev) => ({ ...prev, [imageSrc]: dataUrl }));
+      syncFromSession(session);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to load image");
     }
   };
 
   const handleClearImage = (face: CubeFace) => {
-    const cur = draft.faces[face];
-    if (cur.image?.src.startsWith("idb:")) {
-      const oldKey = cur.image.src.slice(4);
-      if (uploadedKeysRef.current.has(oldKey)) {
-        uploadedKeysRef.current.delete(oldKey);
-        void deleteFaceImage(oldKey);
-      } else {
-        removedKeysRef.current.add(oldKey);
-      }
-    }
-    updateDraft({
-      ...draft,
-      faces: {
-        ...draft.faces,
-        [face]: { ...cur, image: null },
-      },
-    });
+    const session = draftSessionRef.current;
+    if (!session) return;
+    session.clearFaceImage(face);
+    syncFromSession(session);
   };
 
   const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" });
+    const blob = new Blob([serializeThemeJson(draft)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -225,15 +180,13 @@ export default function ThemesDialog({
   };
 
   const handleImportJson = async (file: File) => {
+    const session = draftSessionRef.current;
+    if (!session) return;
     try {
       setErrorMsg(null);
-      const existingIds = new Set(themes.map((t) => t.id));
-      const imported = parseImportedThemeJson(await file.text(), existingIds);
-      deleteIdbKeys(uploadedKeysRef.current);
-      uploadedKeysRef.current.clear();
-      removedKeysRef.current.clear();
+      session.importJson(await file.text());
       setIsNewTheme(true);
-      updateDraft(imported);
+      syncFromSession(session);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not import JSON");
     }
@@ -242,15 +195,12 @@ export default function ThemesDialog({
   const handleBrowseImportJson = async (file: File) => {
     try {
       setErrorMsg(null);
-      const existingIds = new Set(themes.map((t) => t.id));
-      const imported = parseImportedThemeJson(await file.text(), existingIds);
-      onSaveTheme(imported);
+      const imported = themeStore.importThemeJson(await file.text());
+      themeStore.setActiveTheme(imported.id);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not import JSON");
     }
   };
-
-  const isDirty = JSON.stringify(draft) !== JSON.stringify(initialDraft);
 
   const footer =
     mode === "browse" ? (
@@ -300,9 +250,10 @@ export default function ThemesDialog({
                 <button
                   type="button"
                   onClick={() => {
-                    cleanupUnsavedEdit();
-                    onDeleteTheme(draft.id);
+                    cancelDraftSession();
+                    themeStore.deleteCustomTheme(draft.id);
                     setConfirmDelete(false);
+                    setIsDirty(false);
                     setMode("browse");
                   }}
                   className="min-h-9 cursor-pointer rounded-xl bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700"

@@ -1,14 +1,15 @@
 import * as THREE from "three";
 import type { CubeFace, CubeState, Move, MoveModifier } from "../engine/index.ts";
 import type { CubeTheme } from "../themes/index.ts";
-import { CubeCameraController, type CameraMode } from "./camera/cameraController.ts";
-import { mapViewFaceToCanonical } from "./camera/viewBasis.ts";
 import {
-  CUBE_BOUNDING_RADIUS,
-  createCubeMeshRig,
-  type CubeMeshRig,
-} from "./cube/cubeGeometry.ts";
-import { CubeMaterialBank } from "./cube/cubeMaterials.ts";
+  CubeCameraRig,
+  MAX_CAMERA_ZOOM_RATIO,
+  MIN_CAMERA_ZOOM_RATIO,
+  computeIdealCameraDistance,
+  computeRescaledCameraDistance,
+  type CameraMode,
+} from "./camera/cameraController.ts";
+import { CubeAppearance } from "./cube/cubeAppearance.ts";
 import { HintArrowEffect } from "./hintArrow.ts";
 import { CubeDragController } from "./interaction/dragController.ts";
 import { SliceAnimator, type CommitMeta, type MoveIntent } from "./sliceAnimator.ts";
@@ -19,6 +20,13 @@ import {
   type StudioLightingRig,
 } from "./studioLighting.ts";
 
+export {
+  MAX_CAMERA_ZOOM_RATIO,
+  MIN_CAMERA_ZOOM_RATIO,
+  computeIdealCameraDistance,
+  computeRescaledCameraDistance,
+};
+
 export interface CubeViewportOptions {
   theme: CubeTheme;
   state: CubeState;
@@ -28,21 +36,12 @@ export interface CubeViewportOptions {
   onStateChange?: (
     state: CubeState,
     lastMove: Move | null,
-    animating: boolean,
     meta?: CommitMeta,
   ) => void;
   onDetentCross?: () => void;
   onContextLost?: () => void;
   onContextRestored?: () => void;
 }
-
-/** 38° vertical FOV feels like a natural ~50mm studio lens without wide-angle distortion. */
-const CAMERA_FOV_DEG = 38;
-const CAMERA_NEAR = 0.1;
-const CAMERA_FAR = 100;
-
-export const MIN_CAMERA_ZOOM_RATIO = 0.55;
-export const MAX_CAMERA_ZOOM_RATIO = 2.1;
 
 export interface DevicePixelBoxSize {
   readonly inlineSize: number;
@@ -84,55 +83,6 @@ export function computeDrawingBufferSize(
   };
 }
 
-/**
- * Computes the ideal camera distance for `width x height` so the cube fits comfortably
- * inside both vertical and horizontal FOVs with extra HUD clearance on short viewports.
- */
-export function computeIdealCameraDistance(
-  width: number,
-  height: number,
-  fovDeg: number = CAMERA_FOV_DEG,
-): number {
-  const safeW = Math.max(1, width);
-  const safeH = Math.max(1, height);
-  const aspect = safeW / safeH;
-
-  const vFov = THREE.MathUtils.degToRad(fovDeg);
-  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-  const limitingHalfFov = Math.min(vFov, hFov) / 2;
-
-  const hudPadding =
-    safeH <= 540
-      ? 1.32
-      : safeH >= 740
-        ? 1.15
-        : 1.32 - ((safeH - 540) / 200) * (1.32 - 1.15);
-  return (CUBE_BOUNDING_RADIUS / Math.sin(limitingHalfFov)) * hudPadding;
-}
-
-/**
- * Rescales the current camera distance after a viewport resize so user zoom is preserved
- * relative to the new ideal framing distance.
- */
-export function computeRescaledCameraDistance(
-  currentDist: number,
-  prevIdealDist: number,
-  nextIdealDist: number,
-): number {
-  const ratio =
-    prevIdealDist > 0 && currentDist > 1e-4 ? currentDist / prevIdealDist : 1;
-  const clampedRatio = Math.max(
-    MIN_CAMERA_ZOOM_RATIO,
-    Math.min(MAX_CAMERA_ZOOM_RATIO, ratio),
-  );
-  return nextIdealDist * clampedRatio;
-}
-
-/** Default front-top-right isometric view showing R (Ruby), U (Cinder), and F (Blake). */
-const DEFAULT_CAMERA_DIR = new THREE.Vector3(1, 0.85, 1.15).normalize();
-const ORIGIN = new THREE.Vector3(0, 0, 0);
-const UP_VECTOR = new THREE.Vector3(0, 1, 0);
-
 function yieldToMain(): Promise<void> {
   if (typeof window !== "undefined") {
     const win = window as Window & { scheduler?: { yield?: () => Promise<void> } };
@@ -146,59 +96,39 @@ function yieldToMain(): Promise<void> {
 }
 
 /**
- * Standalone Three.js viewport for rendering and animating the 3x3x3 magic cube.
- * Owns its WebGLRenderer, camera framing, camera controller, slice animator, and demand-driven render loop.
+ * Standalone Three.js viewport orchestrating lighting, `CubeCameraRig`, `CubeAppearance`,
+ * `SliceAnimator`, `CubeDragController`, effects, and the demand-driven render loop.
  */
 export class CubeViewport {
   private readonly container: HTMLElement;
   private readonly scene: THREE.Scene;
-  private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly cameraController: CubeCameraController;
+  private readonly cameraRig: CubeCameraRig;
   private readonly lighting: StudioLightingRig;
-  private readonly materials: CubeMaterialBank;
-  private readonly cubeRig: CubeMeshRig;
+  private readonly appearance: CubeAppearance;
   private readonly sliceAnimator: SliceAnimator;
   private readonly dragController: CubeDragController;
   private readonly hintArrow: HintArrowEffect;
   private readonly solveBurst: SolveBurstEffect;
-
   private readonly resizeObserver: ResizeObserver;
-  private readonly prevCamPos = new THREE.Vector3();
-  private readonly prevCamQuat = new THREE.Quaternion();
-  private readonly tweenTarget = new THREE.Vector3();
-  private readonly resizeTarget = new THREE.Vector3();
-  private readonly resizeOffset = new THREE.Vector3();
+
   private readonly onStateChange?: (
     state: CubeState,
     lastMove: Move | null,
-    animating: boolean,
     meta?: CommitMeta,
   ) => void;
   private readonly onContextLost?: () => void;
   private readonly onContextRestored?: () => void;
 
-  private idealDistance = 8.2;
   private lastWidth = 0;
   private lastHeight = 0;
   private lastBufferWidth = 0;
   private lastBufferHeight = 0;
-  private currentOverlayInsetPx = 0;
-  private targetOverlayInsetPx = 0;
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private needsRender = true;
   private contextLost = false;
   private disposed = false;
-
-  private resetTween: {
-    startPos: THREE.Vector3;
-    endPos: THREE.Vector3;
-    startUp: THREE.Vector3;
-    startTarget: THREE.Vector3;
-    elapsed: number;
-    duration: number;
-  } | null = null;
 
   constructor(container: HTMLElement, options: CubeViewportOptions) {
     this.container = container;
@@ -211,19 +141,12 @@ export class CubeViewport {
     const lightingMode = options.lightingMode ?? "studio";
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, width / height, CAMERA_NEAR, CAMERA_FAR);
-
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
       powerPreference: "default",
     });
-    // sRGB + NeutralToneMapping preserves exact RWBY palette colors without shifting yellows/whites.
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping =
-      lightingMode === "unlit" ? THREE.NoToneMapping : THREE.NeutralToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    // Set drawing-buffer dimensions explicitly in integer device pixels (DPR capped at 2).
     const initialSize = computeDrawingBufferSize(width, height, window.devicePixelRatio || 1);
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(initialSize.bufferWidth, initialSize.bufferHeight, false);
@@ -235,57 +158,50 @@ export class CubeViewport {
     this.lighting = setupStudioLighting(this.scene, this.renderer, lightingMode, {
       deferEnvironmentBake: options.deferStartup,
     });
-    this.materials = new CubeMaterialBank(options.theme, {
-      maxAnisotropy: Math.min(4, this.renderer.capabilities.getMaxAnisotropy()),
+
+    this.appearance = new CubeAppearance({
+      state: options.state,
+      theme: options.theme,
       lightingMode,
-      onTextureReady: () => {
-        if (this.disposed || !this.cubeRig) return;
-        this.cubeRig.syncMaterials(this.materials);
-        this.requestRender();
-      },
+      maxAnisotropy: Math.min(4, this.renderer.capabilities.getMaxAnisotropy()),
+      onVisualChange: this.requestRender,
     });
-    this.cubeRig = createCubeMeshRig(
-      options.state,
-      this.materials,
-      options.theme.stickerGap ?? 1,
-    );
-    this.scene.add(this.cubeRig.cubeGroup);
-    this.hintArrow = new HintArrowEffect(this.cubeRig.cubeGroup);
+    this.scene.add(this.appearance.rig.cubeGroup);
+    this.hintArrow = new HintArrowEffect(this.appearance.rig.cubeGroup);
     this.solveBurst = new SolveBurstEffect(this.scene);
 
-    this.sliceAnimator = new SliceAnimator(this.cubeRig, options.state, (nextState, move, meta) => {
-      this.onStateChange?.(nextState, move, this.sliceAnimator.isAnimating(), meta);
-    });
-
-    this.cameraController = new CubeCameraController(
-      this.camera,
-      this.renderer.domElement,
-      this.scene,
-      {
-        mode: options.cameraMode ?? "orbit",
-        onStart: this.handleControlsStart,
-        onChange: this.handleControlsChange,
+    this.sliceAnimator = new SliceAnimator(
+      this.appearance.rig,
+      options.state,
+      (nextState, move, meta) => {
+        this.onStateChange?.(nextState, move, meta);
       },
     );
+
+    this.cameraRig = new CubeCameraRig({
+      width: initialSize.cssWidth,
+      height: initialSize.cssHeight,
+      domElement: this.renderer.domElement,
+      scene: this.scene,
+      mode: options.cameraMode ?? "orbit",
+      onChange: this.requestRender,
+    });
 
     this.dragController = new CubeDragController({
       domElement: this.renderer.domElement,
-      camera: this.camera,
-      cubeRig: this.cubeRig,
+      camera: this.cameraRig.camera,
+      cubeRig: this.appearance.rig,
       sliceAnimator: this.sliceAnimator,
-      cameraController: this.cameraController,
+      onCameraEnabledChange: (enabled) => this.cameraRig.setEnabled(enabled),
       requestRender: this.requestRender,
       onDetentCross: options.onDetentCross,
+      getHoverHalfExtent: () => this.appearance.getHoverHalfExtent(),
     });
 
     this.lastWidth = initialSize.cssWidth;
     this.lastHeight = initialSize.cssHeight;
     this.lastBufferWidth = initialSize.bufferWidth;
     this.lastBufferHeight = initialSize.bufferHeight;
-    this.updateResponsiveFraming(initialSize.cssWidth, initialSize.cssHeight);
-    this.camera.position.copy(DEFAULT_CAMERA_DIR).multiplyScalar(this.idealDistance);
-    this.camera.lookAt(ORIGIN);
-    this.cameraController.update();
 
     this.renderer.domElement.addEventListener("dblclick", this.handleDoubleClick);
     this.renderer.domElement.addEventListener("webglcontextlost", this.handleContextLost);
@@ -340,7 +256,7 @@ export class CubeViewport {
       }
 
       if (typeof viewport.renderer.compileAsync === "function") {
-        await viewport.renderer.compileAsync(viewport.scene, viewport.camera);
+        await viewport.renderer.compileAsync(viewport.scene, viewport.cameraRig.camera);
         if (isCancelled?.()) {
           viewport.dispose();
           return null;
@@ -353,38 +269,6 @@ export class CubeViewport {
       viewport.dispose();
       throw err;
     }
-  }
-
-  private applyCameraViewOffset(): void {
-    if (this.currentOverlayInsetPx > 0.5 && this.lastWidth > 0 && this.lastHeight > 0) {
-      const offsetX = Math.min(this.currentOverlayInsetPx / 2, this.lastWidth * 0.28);
-      this.camera.setViewOffset(
-        this.lastWidth,
-        this.lastHeight,
-        offsetX,
-        0,
-        this.lastWidth,
-        this.lastHeight,
-      );
-    } else if (this.camera.view) {
-      this.camera.clearViewOffset();
-    }
-  }
-
-  private updateResponsiveFraming(width: number, height: number): void {
-    const safeW = Math.max(1, width);
-    const safeH = Math.max(1, height);
-    const aspect = safeW / safeH;
-
-    this.camera.aspect = aspect;
-    this.camera.updateProjectionMatrix();
-    this.applyCameraViewOffset();
-
-    this.idealDistance = computeIdealCameraDistance(safeW, safeH, CAMERA_FOV_DEG);
-    this.cameraController.setDistanceBounds(
-      this.idealDistance * MIN_CAMERA_ZOOM_RATIO,
-      this.idealDistance * MAX_CAMERA_ZOOM_RATIO,
-    );
   }
 
   private resize(
@@ -409,7 +293,6 @@ export class CubeViewport {
       return;
     }
 
-    const prevIdeal = this.idealDistance;
     this.lastWidth = cssWidth;
     this.lastHeight = cssHeight;
     this.lastBufferWidth = bufferWidth;
@@ -417,39 +300,13 @@ export class CubeViewport {
 
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(bufferWidth, bufferHeight, false);
-    this.updateResponsiveFraming(cssWidth, cssHeight);
-
-    this.cameraController.getTarget(this.resizeTarget);
-    this.resizeOffset.copy(this.camera.position).sub(this.resizeTarget);
-    if (this.resizeOffset.lengthSq() > 1e-8) {
-      const nextDist = computeRescaledCameraDistance(
-        this.resizeOffset.length(),
-        prevIdeal,
-        this.idealDistance,
-      );
-      this.resizeOffset.setLength(nextDist);
-      this.camera.position.copy(this.resizeTarget).add(this.resizeOffset);
-    }
-
-    if (this.resetTween) {
-      this.resetTween.endPos.copy(DEFAULT_CAMERA_DIR).multiplyScalar(this.idealDistance);
-    }
-
-    this.cameraController.syncAfterResize();
+    this.cameraRig.resize(cssWidth, cssHeight);
     this.dragController.invalidateRect();
     this.requestRender();
   }
 
   private readonly handleViewportResize = (): void => {
     this.resize(this.container.clientWidth, this.container.clientHeight);
-  };
-
-  private readonly handleControlsStart = (): void => {
-    this.resetTween = null;
-  };
-
-  private readonly handleControlsChange = (): void => {
-    this.requestRender();
   };
 
   private readonly handleDoubleClick = (): void => {
@@ -491,64 +348,21 @@ export class CubeViewport {
     const dt = Math.min((nowMs - this.lastFrameMs) / 1000, 0.05);
     this.lastFrameMs = nowMs;
 
-    if (this.resetTween) {
-      this.resetTween.elapsed += dt;
-      const t = Math.min(1, this.resetTween.elapsed / this.resetTween.duration);
-      const eased = 1 - Math.pow(1 - t, 3); // Cubic ease-out
-      this.camera.position.lerpVectors(this.resetTween.startPos, this.resetTween.endPos, eased);
-      this.camera.up.lerpVectors(this.resetTween.startUp, UP_VECTOR, eased).normalize();
-      this.tweenTarget.lerpVectors(this.resetTween.startTarget, ORIGIN, eased);
-      this.cameraController.setTarget(this.tweenTarget);
-      if (this.cameraController.getMode() === "free-tumble") {
-        this.camera.lookAt(ORIGIN);
-      }
-      if (t >= 1) {
-        this.resetTween = null;
-      }
-      this.needsRender = true;
-    }
-
-    let overlayAnimating = false;
-    const overlayDiff = this.targetOverlayInsetPx - this.currentOverlayInsetPx;
-    if (Math.abs(overlayDiff) > 0.5) {
-      this.currentOverlayInsetPx += overlayDiff * (1 - Math.exp(-14 * dt));
-      if (Math.abs(this.targetOverlayInsetPx - this.currentOverlayInsetPx) <= 0.5) {
-        this.currentOverlayInsetPx = this.targetOverlayInsetPx;
-      } else {
-        overlayAnimating = true;
-      }
-      this.applyCameraViewOffset();
-      this.needsRender = true;
-    } else if (this.currentOverlayInsetPx !== this.targetOverlayInsetPx) {
-      this.currentOverlayInsetPx = this.targetOverlayInsetPx;
-      this.applyCameraViewOffset();
-      this.needsRender = true;
-    }
-
     const sliceMoved = this.sliceAnimator.update(dt);
     const hintMoved = this.hintArrow.update(dt);
     const burstMoved = this.solveBurst.update(dt);
+    const cameraMoved = this.cameraRig.update(dt);
 
-    this.prevCamPos.copy(this.camera.position);
-    this.prevCamQuat.copy(this.camera.quaternion);
-    this.cameraController.update();
-
-    // Stop requesting frames once damping and slice animations settle so idle GPU drops to 0%.
-    const moved =
-      this.prevCamPos.distanceToSquared(this.camera.position) > 1e-8 ||
-      1 - Math.abs(this.prevCamQuat.dot(this.camera.quaternion)) > 1e-8;
-
-    if (this.needsRender || moved || sliceMoved || burstMoved || hintMoved) {
-      this.hintArrow.updateCamera(this.camera);
-      this.lighting.updateShadow(this.camera);
-      this.renderer.render(this.scene, this.camera);
+    if (this.needsRender || cameraMoved || sliceMoved || burstMoved || hintMoved) {
+      this.hintArrow.updateCamera(this.cameraRig.camera);
+      this.lighting.updateShadow(this.cameraRig.camera);
+      this.renderer.render(this.scene, this.cameraRig.camera);
       this.needsRender = false;
     }
 
     if (
-      moved ||
-      overlayAnimating ||
-      this.resetTween !== null ||
+      cameraMoved ||
+      this.cameraRig.isAnimating() ||
       this.sliceAnimator.isAnimating() ||
       this.hintArrow.isActive() ||
       this.solveBurst.isActive()
@@ -590,24 +404,18 @@ export class CubeViewport {
     durationSec?: number,
     options?: { source?: "key" | "program"; intent?: MoveIntent },
   ): void {
-    const canonicalFace = mapViewFaceToCanonical(viewFace, this.camera.quaternion);
+    const canonicalFace = this.cameraRig.mapViewFace(viewFace);
     this.enqueueMove(`${canonicalFace}${modifier}` as Move, durationSec, options);
   }
 
   resetCube(state: CubeState): void {
     this.sliceAnimator.syncState(state);
-    this.onStateChange?.(state, null, false);
+    this.onStateChange?.(state, null);
     this.requestRender();
   }
 
   setTheme(theme: CubeTheme): void {
-    this.materials.applyTheme(theme, () => {
-      this.cubeRig.syncMaterials(this.materials);
-      this.requestRender();
-    });
-    this.cubeRig.setStickerGap(theme.stickerGap ?? 1);
-    this.cubeRig.syncMaterials(this.materials);
-    this.requestRender();
+    this.appearance.applyTheme(theme);
   }
 
   alignCentersSmoothly(durationSec?: number): void {
@@ -623,65 +431,25 @@ export class CubeViewport {
 
   setHintMove(move: Move | null): void {
     this.hintArrow.setMove(move);
-    this.hintArrow.updateCamera(this.camera);
+    this.hintArrow.updateCamera(this.cameraRig.camera);
     this.requestRender();
   }
 
   setHorizontalOverlayInset(insetPx: number): void {
-    const next = Math.max(0, insetPx);
-    if (next === this.targetOverlayInsetPx && next === this.currentOverlayInsetPx) return;
-    this.targetOverlayInsetPx = next;
-
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) {
-      this.currentOverlayInsetPx = next;
-      this.applyCameraViewOffset();
-    }
-    this.requestRender();
+    this.cameraRig.setOverlayInset(insetPx);
   }
 
   setCameraMode(mode: CameraMode): void {
-    this.cameraController.setMode(mode);
-    this.requestRender();
+    this.cameraRig.setMode(mode);
   }
 
   setLightingMode(mode: LightingMode): void {
     this.lighting.setMode(mode);
-    this.materials.setLightingMode(mode);
-    this.cubeRig.syncMaterials(this.materials);
-    this.renderer.toneMapping =
-      mode === "unlit" ? THREE.NoToneMapping : THREE.NeutralToneMapping;
-    this.requestRender();
+    this.appearance.setLightingMode(mode);
   }
 
   resetCamera(): void {
-    const endPos = DEFAULT_CAMERA_DIR.clone().multiplyScalar(this.idealDistance);
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
-    if (reducedMotion) {
-      this.resetTween = null;
-      this.camera.position.copy(endPos);
-      this.camera.up.copy(UP_VECTOR);
-      this.cameraController.setTarget(ORIGIN);
-      this.camera.lookAt(ORIGIN);
-      this.cameraController.update();
-      this.requestRender();
-      return;
-    }
-
-    this.resetTween = {
-      startPos: this.camera.position.clone(),
-      endPos,
-      startUp: this.camera.up.clone(),
-      startTarget: this.cameraController.getTarget(new THREE.Vector3()),
-      elapsed: 0,
-      duration: 0.35,
-    };
-    this.requestRender();
+    this.cameraRig.resetView();
   }
 
   dispose(): void {
@@ -708,9 +476,8 @@ export class CubeViewport {
     this.hintArrow.dispose();
     this.sliceAnimator.dispose();
     this.solveBurst.dispose();
-    this.cameraController.dispose();
-    this.cubeRig.dispose();
-    this.materials.dispose();
+    this.cameraRig.dispose();
+    this.appearance.dispose();
     this.lighting.dispose();
     this.renderer.dispose();
     if (!this.contextLost) {

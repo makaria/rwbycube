@@ -147,6 +147,7 @@ export class CubeMaterialBank {
   private readonly loader = new THREE.TextureLoader();
   private readonly maxAnisotropy: number;
   private readonly defaultOnTextureReady?: () => void;
+  private readonly resolveImageSrc: (key: string) => Promise<string | null>;
 
   private lightingMode: LightingMode;
 
@@ -156,10 +157,12 @@ export class CubeMaterialBank {
       maxAnisotropy?: number;
       lightingMode?: LightingMode;
       onTextureReady?: () => void;
+      resolveImageSrc?: (key: string) => Promise<string | null>;
     },
   ) {
     this.maxAnisotropy = Math.max(1, options?.maxAnisotropy ?? 1);
     this.defaultOnTextureReady = options?.onTextureReady;
+    this.resolveImageSrc = options?.resolveImageSrc ?? loadFaceImage;
     this.lightingMode = options?.lightingMode ?? "studio";
 
     this.pbrBodyMaterial = new THREE.MeshPhysicalMaterial({
@@ -342,7 +345,7 @@ export class CubeMaterialBank {
         const overlay = showLabels ? { face, label: faceTheme.label } : undefined;
         if (imageSrc.startsWith("idb:")) {
           const idbKey = imageSrc.slice(4);
-          void loadFaceImage(idbKey).then((dataUrl) => {
+          void this.resolveImageSrc(idbKey).then((dataUrl) => {
             if (!dataUrl || generation !== this.faceGeneration.get(face)) return;
             this.loadTextureUrl(face, dataUrl, faceTheme.color, generation, notifyReady, overlay);
           });

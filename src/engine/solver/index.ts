@@ -1,5 +1,5 @@
 import type { CubeState, Move } from "../types.ts";
-import { SOLVED_FACELETS, cubeStateToFacelets } from "./facelets.ts";
+import { cubeStateToFacelets } from "./facelets.ts";
 import {
   faceletsToCubieCube,
   solveCubieState,

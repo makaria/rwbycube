@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
-import { RWBY_CHIBI_THEME } from "../../themes/index.ts";
+import { RWBY_CHIBI_THEME, RWBY_DEFAULT_THEME, applyThemeOverrides } from "../../themes/index.ts";
 import { CubeMaterialBank, computeContainDrawRect } from "./cubeMaterials.ts";
 
 describe("scene/cubeMaterials", () => {
@@ -60,6 +60,52 @@ describe("scene/cubeMaterials", () => {
         cb(new THREE.Texture());
       }
       expect(onTextureReady).toHaveBeenCalledTimes(6);
+
+      bank.dispose();
+    } finally {
+      loadSpy.mockRestore();
+    }
+  });
+
+  it("resolves idb: images via resolveImageSrc and ignores stale async generations", async () => {
+    const loadUrls: string[] = [];
+    const loadSpy = vi
+      .spyOn(THREE.TextureLoader.prototype, "load")
+      .mockImplementation((url, onLoad) => {
+        loadUrls.push(String(url));
+        onLoad?.(new THREE.Texture());
+        return new THREE.Texture();
+      });
+
+    const pending = new Map<string, (url: string | null) => void>();
+    const resolveImageSrc = (key: string) =>
+      new Promise<string | null>((resolve) => {
+        pending.set(key, resolve);
+      });
+
+    try {
+      const onTextureReady = vi.fn();
+      const firstTheme = applyThemeOverrides(RWBY_DEFAULT_THEME, {
+        R: { image: { src: "idb:first-key", alt: "First" } },
+      });
+      const secondTheme = applyThemeOverrides(RWBY_DEFAULT_THEME, {
+        R: { image: { src: "idb:second-key", alt: "Second" } },
+      });
+
+      const bank = new CubeMaterialBank(firstTheme, { onTextureReady, resolveImageSrc });
+      bank.applyTheme(secondTheme);
+
+      // Resolve stale first image first -> must be ignored
+      pending.get("first-key")?.("data:image/png;base64,first");
+      await Promise.resolve();
+      expect(loadUrls).toEqual([]);
+      expect(onTextureReady).not.toHaveBeenCalled();
+
+      // Resolve active second image -> loads and notifies
+      pending.get("second-key")?.("data:image/png;base64,second");
+      await Promise.resolve();
+      expect(loadUrls).toEqual(["data:image/png;base64,second"]);
+      expect(onTextureReady).toHaveBeenCalledTimes(1);
 
       bank.dispose();
     } finally {

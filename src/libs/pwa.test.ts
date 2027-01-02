@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import swTemplate from "../../scripts/sw.template.js?raw";
 import {
   createPWAController,
   registerPWA,
@@ -387,5 +388,182 @@ describe("libs/pwa registerPWA & update lifecycle", () => {
     });
     await Promise.resolve();
     expect(persistSecond).not.toHaveBeenCalled();
+  });
+});
+
+function createFakeCacheStorage() {
+  const stores = new Map<string, Map<string, Response>>();
+
+  const toKey = (input: RequestInfo | URL): string =>
+    typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
+  const open = async (name: string) => {
+    let store = stores.get(name);
+    if (!store) {
+      store = new Map<string, Response>();
+      stores.set(name, store);
+    }
+    return {
+      async match(request: RequestInfo | URL) {
+        const found = store!.get(toKey(request));
+        return found ? found.clone() : undefined;
+      },
+      async put(request: RequestInfo | URL, response: Response) {
+        store!.set(toKey(request), response.clone());
+      },
+    };
+  };
+
+  return {
+    stores,
+    caches: {
+      open,
+      keys: async () => Array.from(stores.keys()),
+      delete: async (name: string) => stores.delete(name),
+    },
+  };
+}
+
+function loadServiceWorkerTemplate(options: {
+  revision: string;
+  manifest: Array<{ url: string; revision: string; immutable: boolean }>;
+  fetchImpl: (request: Request) => Promise<Response>;
+  scope?: string;
+}) {
+  const source = swTemplate
+    .replace('"__SW_REVISION__"', JSON.stringify(options.revision))
+    .replace("/* __PRECACHE_MANIFEST__ */ []", JSON.stringify(options.manifest));
+
+  const fakeCaches = createFakeCacheStorage();
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const update = vi.fn(async () => {});
+  const scope = options.scope ?? "https://example.test/rwbycube/";
+
+  const selfObj = {
+    registration: { scope, update },
+    crypto: globalThis.crypto,
+    clients: { claim: vi.fn(async () => {}) },
+    skipWaiting: vi.fn(async () => {}),
+    addEventListener(type: string, handler: (event: unknown) => void) {
+      const list = listeners.get(type) ?? [];
+      list.push(handler);
+      listeners.set(type, list);
+    },
+  };
+
+  const runWorker = new Function("self", "caches", "fetch", source);
+  runWorker(selfObj, fakeCaches.caches, options.fetchImpl);
+
+  async function dispatchInstall(): Promise<void> {
+    const waits: Promise<unknown>[] = [];
+    for (const handler of listeners.get("install") ?? []) {
+      handler({ waitUntil: (promise: Promise<unknown>) => waits.push(promise) });
+    }
+    await Promise.all(waits);
+  }
+
+  async function dispatchFetch(request: Request): Promise<{
+    response: Response | undefined;
+    waitUntilPromises: Promise<unknown>[];
+  }> {
+    let responsePromise: Promise<Response> | undefined;
+    const waitUntilPromises: Promise<unknown>[] = [];
+    for (const handler of listeners.get("fetch") ?? []) {
+      handler({
+        request,
+        respondWith: (p: Promise<Response>) => {
+          responsePromise = p;
+        },
+        waitUntil: (p: Promise<unknown>) => {
+          waitUntilPromises.push(p);
+        },
+      });
+    }
+    const response = responsePromise ? await responsePromise : undefined;
+    await Promise.all(waitUntilPromises);
+    return { response, waitUntilPromises };
+  }
+
+  return { fakeCaches, update, scope, dispatchInstall, dispatchFetch };
+}
+
+async function sha256Prefix12(content: string): Promise<string> {
+  const encoded = new TextEncoder().encode(content);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", encoded);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 12);
+}
+
+describe("scripts/sw.template.js precache verification & fetch hardening", () => {
+  it("fetches non-immutable entries with ?__sw_rev and cache: reload, verifies SHA-256, and caches under clean URL", async () => {
+    const html = "<!doctype html><html><body>rwbycube fresh</body></html>";
+    const revision = await sha256Prefix12(html);
+    const seenRequests: Request[] = [];
+
+    const sw = loadServiceWorkerTemplate({
+      revision: "rev-test-1",
+      manifest: [{ url: "./index.html", revision, immutable: false }],
+      fetchImpl: async (request) => {
+        seenRequests.push(request);
+        return new Response(html, {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        });
+      },
+    });
+
+    await sw.dispatchInstall();
+
+    expect(seenRequests).toHaveLength(1);
+    expect(seenRequests[0].url).toBe(
+      `https://example.test/rwbycube/index.html?__sw_rev=${revision}`,
+    );
+    expect(seenRequests[0].cache).toBe("reload");
+
+    const precache = sw.fakeCaches.stores.get("rwbycube-precache-rev-test-1");
+    expect(precache).toBeDefined();
+    expect(precache!.has("https://example.test/rwbycube/index.html")).toBe(true);
+    expect(
+      precache!.has(`https://example.test/rwbycube/index.html?__sw_rev=${revision}`),
+    ).toBe(false);
+    expect(await precache!.get("https://example.test/rwbycube/index.html")!.text()).toBe(html);
+  });
+
+  it("aborts install and does not cache stale HTML when SHA-256 mismatches entry.revision", async () => {
+    const freshHtml = "<!doctype html><html><body>rwbycube fresh</body></html>";
+    const staleHtml = "<!doctype html><html><body>rwbycube stale</body></html>";
+    const revision = await sha256Prefix12(freshHtml);
+
+    const sw = loadServiceWorkerTemplate({
+      revision: "rev-test-2",
+      manifest: [{ url: "./index.html", revision, immutable: false }],
+      fetchImpl: async () =>
+        new Response(staleHtml, {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        }),
+    });
+
+    await expect(sw.dispatchInstall()).rejects.toThrow(/Precache revision mismatch/);
+
+    const precache = sw.fakeCaches.stores.get("rwbycube-precache-rev-test-2");
+    expect(precache?.has("https://example.test/rwbycube/index.html") ?? false).toBe(false);
+  });
+
+  it("triggers registration.update() on assets/* 404 without caching the 404 response", async () => {
+    const sw = loadServiceWorkerTemplate({
+      revision: "rev-test-3",
+      manifest: [],
+      fetchImpl: async () => new Response("Not Found", { status: 404 }),
+    });
+
+    const missingAssetUrl = "https://example.test/rwbycube/assets/missing-abc.js";
+    const { response } = await sw.dispatchFetch(new Request(missingAssetUrl));
+
+    expect(response?.status).toBe(404);
+    expect(sw.update).toHaveBeenCalledTimes(1);
+    const runtime = sw.fakeCaches.stores.get("rwbycube-runtime-rev-test-3");
+    expect(runtime?.has(missingAssetUrl) ?? false).toBe(false);
   });
 });

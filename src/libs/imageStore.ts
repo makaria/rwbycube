@@ -1,3 +1,4 @@
+import type { ThemeImageStore } from "../themes/index.ts";
 import { idbDeleteImage, idbGetImage, idbSetImage } from "./idb.ts";
 
 const MAX_CACHED_IMAGES = 24;
@@ -38,6 +39,15 @@ export async function deleteFaceImage(key: string): Promise<void> {
   memoryCache.delete(key);
   await idbDeleteImage(key);
 }
+
+/**
+ * Production IndexedDB adapter implementing `ThemeImageStore`.
+ */
+export const defaultThemeImageStore: ThemeImageStore = {
+  save: saveFaceImage,
+  load: loadFaceImage,
+  delete: deleteFaceImage,
+};
 
 /**
  * Resizes a user-uploaded image file to a square-friendly PNG data URL (`<= maxSize` px)

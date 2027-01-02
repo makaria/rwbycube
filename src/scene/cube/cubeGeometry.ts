@@ -67,7 +67,8 @@ export interface CubeMeshRig {
   readonly cubeGroup: THREE.Group;
   readonly cubieGroups: ReadonlyMap<string, THREE.Group>;
   readonly pickableMeshes: readonly THREE.Mesh[];
-  syncMaterials(materials: CubeMaterialBank): void;
+  getHoverHalfExtent(): number;
+  syncMaterials(): void;
   setStickerGap(gap: number): void;
   dispose(): void;
 }
@@ -300,15 +301,18 @@ export function createCubeMeshRig(
     cubeGroup,
     cubieGroups,
     pickableMeshes,
-    syncMaterials(nextMaterials: CubeMaterialBank) {
-      coreMesh.material = nextMaterials.getCoreMaterial();
-      const bodyMat = nextMaterials.getBodyMaterial();
+    getHoverHalfExtent() {
+      return 1 + currentMetrics.cubieSize / 2;
+    },
+    syncMaterials() {
+      coreMesh.material = materials.getCoreMaterial();
+      const bodyMat = materials.getBodyMaterial();
       for (const mesh of bodyMeshes) {
         mesh.material = bodyMat;
       }
       for (const face of CUBE_FACES) {
-        const stickerMat = nextMaterials.getStickerMaterial(face);
-        const isFullFace = nextMaterials.getFaceImageLayout(face) === "full-face";
+        const stickerMat = materials.getStickerMaterial(face);
+        const isFullFace = materials.getFaceImageLayout(face) === "full-face";
         for (const slot of stickerSlotsByFace[face]) {
           slot.mesh.material = stickerMat;
           const nextGeom = isFullFace

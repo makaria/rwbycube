@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { createMemoryStorage } from "../libs/store.ts";
 import { RWBY_DEFAULT_THEME } from "./presets.ts";
 import {
+  ThemeDraftSession,
   createThemeDraft,
   extractThemeImageKeys,
   findLowContrastPair,
   findOrphanedImageKeys,
   parseImportedThemeJson,
 } from "./themeDraft.ts";
+import { ThemeStore, createMemoryThemeImageStore } from "./themeStore.ts";
 
 describe("themes/themeDraft", () => {
   it("clones built-in themes into custom drafts", () => {
@@ -52,5 +55,43 @@ describe("themes/themeDraft", () => {
       "shared-key",
       "unique-key",
     ]);
+  });
+
+  it("manages transactional face-image uploads, reset, cancel, and commit in ThemeDraftSession", async () => {
+    const storage = createMemoryStorage();
+    const imageStore = createMemoryThemeImageStore();
+    const themeStore = new ThemeStore({ storage, imageStore });
+
+    // Upload, replace, then cancel -> all unsaved keys are cleaned up
+    const cancelledSession = new ThemeDraftSession(RWBY_DEFAULT_THEME, themeStore);
+    const firstUpload = await cancelledSession.uploadFaceImage("R", "data:image/png;base64,1");
+    expect(cancelledSession.isDirty()).toBe(true);
+    const secondUpload = await cancelledSession.uploadFaceImage("R", "data:image/png;base64,2");
+    await Promise.resolve();
+    expect(imageStore.keys()).toEqual([secondUpload.imageSrc.slice(4)]);
+    expect(imageStore.keys()).not.toContain(firstUpload.imageSrc.slice(4));
+
+    cancelledSession.cancel();
+    await Promise.resolve();
+    expect(imageStore.keys()).toEqual([]);
+
+    // Upload & commit -> saved image persists; replacing on a new edit GCs the old one
+    const commitSession = new ThemeDraftSession(RWBY_DEFAULT_THEME, themeStore);
+    const committedImg = await commitSession.uploadFaceImage("F", "data:image/png;base64,keep");
+    const saved = commitSession.commit();
+    expect(themeStore.getActiveTheme().id).toBe(saved.id);
+    expect(imageStore.keys()).toEqual([committedImg.imageSrc.slice(4)]);
+
+    const editSession = new ThemeDraftSession(saved, themeStore);
+    editSession.clearFaceImage("F");
+    // Resetting before commit preserves the saved image
+    editSession.reset();
+    expect(imageStore.keys()).toEqual([committedImg.imageSrc.slice(4)]);
+
+    // Committing the clear triggers ThemeStore GC of the orphaned image
+    editSession.clearFaceImage("F");
+    editSession.commit();
+    await Promise.resolve();
+    expect(imageStore.keys()).toEqual([]);
   });
 });

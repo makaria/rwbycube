@@ -22,8 +22,24 @@ export {
 export {
   ThemeStore,
   applyThemeOverrides,
+  cloneTheme,
+  createMemoryThemeImageStore,
+  extractThemeImageKeys,
+  findOrphanedImageKeys,
   hexToRgba,
   isValidCubeTheme,
+  parseHexRgb,
+  parseImportedThemeJson,
+  serializeThemeJson,
+  shouldAutoAlignCenters,
   themeHasImages,
   type StorageLike,
+  type ThemeImageStore,
+  type ThemeStoreOptions,
 } from "./themeStore.ts";
+
+export {
+  ThemeDraftSession,
+  createThemeDraft,
+  findLowContrastPair,
+} from "./themeDraft.ts";

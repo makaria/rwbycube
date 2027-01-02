@@ -9,11 +9,13 @@ Self-contained **Kociemba Two-Phase** 3×3×3 solver in pure TypeScript (zero ex
 | `facelets.ts` | Converts `CubeState` → 54-char `U R F D L B` facelet string (`cubeStateToFacelets`). |
 | `kociemba.ts` | `CubieCube` coordinates, precomputed move/pruning tables, and Two-Phase IDA\* search. |
 | `supercube.ts` | Picture-mode center-orientation solver (2,048-state Dijkstra + `simplifyMoves`). |
-| `solver.worker.ts` | Persistent Web Worker running `warmUpKociemba()` and `solveCubieState()`. |
-| `solverClient.ts` | Worker lifecycle client with `requestId` stale-reply guard, sync fallback, and `appendSupercubeCenterMoves`. |
+| `solverProtocol.ts` | Shared wire types (`SerializedCubie`, `SolverWorkerRequest`, `SolverWorkerResponse`), `serializeCubies`/`deserializeCubeState`, and typed `SolverCancelledError`. Zero `kociemba` value imports so main bundle stays lean. |
+| `solverWorkerHandler.ts` | Pure `handleSolverRequest()` delegating `WARMUP` to `warmUpSolver()` and `SOLVE` directly to `solveCube()` (single source of truth shared by worker and tests). |
+| `solver.worker.ts` | Thin Web Worker adapter forwarding messages to `handleSolverRequest()`. |
+| `solverClient.ts` | Worker lifecycle client with `requestId` stale-reply guard, typed `SolverCancelledError`, and cancellation-safe lazy fallback. |
 | `index.ts` | Public API: `solveCube()`, `getBestNextMove()`, `warmUpSolver()`. |
 | `solver.test.ts` | Vitest suite verifying solved states, single moves, 20-move scrambles, and `M/E/S` normalization. |
-| `solverClient.test.ts` | Vitest suite verifying Worker request/cancellation/fallback behavior. |
+| `solverClient.test.ts` | Vitest suite verifying Worker lifecycle, in-process real `handleSolverRequest` serialization + Supercube picture-mode solving, typed cancellation, and fallback cancellation race. |
 | `supercube.test.ts` | Vitest suite verifying Picture-mode center alignment, bounded move counts, and `simplifyMoves`. |
 
 ---
@@ -107,4 +109,4 @@ Because cold table init exceeds the 16.6ms frame budget, Hint / Auto-Solve runs 
 - **Persistent worker**: keeps one Worker alive for the session so Kociemba pruning tables stay cached in RAM across hints.
 - **Injectable `WorkerLike` interface**: makes request/abort/fallback logic unit-testable in Vitest (`solverClient.test.ts`) without a browser.
 - **`requestId` stale-reply guard**: ignores outdated solves if the player turns the cube while a hint is computing.
-- **Consistent Picture Mode & fallback**: `solver.worker.ts` runs `appendSupercubeCenterMoves()` off the main thread when `solveCheckMode === "picture"` (and the lazy fallback dynamically imports `./index.ts` only if Workers are unavailable), while the UI delays any `"Thinking…"` indicator by `100ms` so fast warm hints never flicker.
+- **Consistent Picture Mode & fallback**: `solverWorkerHandler.ts` delegates directly to `solveCube()` (which runs `appendSupercubeCenterMoves()` when `solveCheckMode === "picture"`) off the main thread; the lazy fallback dynamically imports `./index.ts` only if Workers are unavailable and guards against cancellation while loading. The UI delays any `"Thinking…"` indicator by `100ms` so fast warm hints never flicker.

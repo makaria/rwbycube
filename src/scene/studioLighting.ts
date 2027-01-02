@@ -120,6 +120,9 @@ export function setupStudioLighting(
 
   const applyMode = (mode: LightingMode, bakeIfNeeded: boolean): void => {
     currentMode = mode;
+    renderer.toneMapping =
+      mode === "unlit" ? THREE.NoToneMapping : THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.08;
     syncShadowVisibility(mode);
     if (mode === "unlit") {
       scene.environment = null;
