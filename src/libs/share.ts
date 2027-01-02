@@ -1,6 +1,20 @@
-import { computeTps } from "../engine/session.ts";
-import type { TimelineEntry } from "../engine/timeline.ts";
-import type { Move } from "../engine/types.ts";
+import {
+  computeTps,
+  decodeSolveShare,
+  encodeSolveShare,
+  type SolveSession,
+  type TimelineEntry,
+  type Move,
+} from "../engine/index.ts";
+import {
+  BUILT_IN_THEMES,
+  CUBE_FACES,
+  RWBY_DEFAULT_THEME,
+  applyThemeOverrides,
+  type CubeTheme,
+  type CubeThemeOverrides,
+  type ThemeStore,
+} from "../themes/index.ts";
 import { formatDurationMs } from "./format.ts";
 
 export interface SharePayload {
@@ -10,6 +24,14 @@ export interface SharePayload {
 }
 
 export type ShareOutcome = "shared" | "copied" | "aborted" | "failed";
+
+export interface InitialShareResult {
+  readonly session: SolveSession | null;
+  readonly themeOverride: CubeTheme | null;
+  readonly error: string | null;
+}
+
+export const SHARE_PRESET_IDS: readonly string[] = BUILT_IN_THEMES.map((t) => t.id);
 
 const HTTP_URL_RE = /^https?:\/\//i;
 
@@ -111,4 +133,70 @@ export function formatSolveSharePayload(params: {
     text: `RWBY Cube — ${params.scramble.length}-move scramble · ${moves} moves`,
     url: params.url,
   };
+}
+
+export function encodeSolveShareCode(params: {
+  scramble: readonly Move[];
+  entries: readonly TimelineEntry[];
+  totalMs: number;
+  assisted: boolean;
+  theme: CubeTheme;
+}): string {
+  return encodeSolveShare({
+    scramble: params.scramble,
+    entries: params.entries,
+    totalMs: params.totalMs,
+    assisted: params.assisted,
+    theme: params.theme,
+    presetIds: SHARE_PRESET_IDS,
+  });
+}
+
+/**
+ * Synchronously parses `?r=` share payloads from the URL query string before mounting
+ * `CubeViewport` so shared preset/custom themes render on the first frame.
+ */
+export function readInitialShareFromUrl(
+  themeStore: ThemeStore,
+  search: string = typeof window !== "undefined" ? window.location.search : "",
+): InitialShareResult {
+  if (!search) {
+    return { session: null, themeOverride: null, error: null };
+  }
+  const params = new URLSearchParams(search);
+  const encoded = params.get("r");
+  if (!encoded) return { session: null, themeOverride: null, error: null };
+
+  try {
+    const decoded = decodeSolveShare(encoded, SHARE_PRESET_IDS);
+    let themeOverride: CubeTheme | null = null;
+    if (decoded.customColors) {
+      const overrides: CubeThemeOverrides = {};
+      for (const face of CUBE_FACES) {
+        overrides[face] = { color: decoded.customColors[face] };
+      }
+      themeOverride = applyThemeOverrides(RWBY_DEFAULT_THEME, overrides, {
+        id: "shared-custom",
+        name: "Shared Theme",
+      });
+    } else if (decoded.themeId) {
+      themeOverride = themeStore.getThemeById(decoded.themeId) ?? null;
+    }
+
+    const session: SolveSession = {
+      scramble: decoded.scramble,
+      entries: decoded.entries,
+      cursor: 0,
+      phase: "idle",
+      assisted: decoded.assisted,
+      totalMs: decoded.totalMs,
+    };
+    return { session, themeOverride, error: null };
+  } catch (err) {
+    return {
+      session: null,
+      themeOverride: null,
+      error: err instanceof Error ? err.message : "Invalid share link",
+    };
+  }
 }

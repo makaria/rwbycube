@@ -1,18 +1,12 @@
 import * as THREE from "three";
 import { MOVE_SPECS, type LayerCoord, type Move } from "../engine/index.ts";
 import { moveSpecToAxisAngle } from "./mathBridge.ts";
+import { prefersReducedMotion } from "./reducedMotion.ts";
 
 const LOCAL_Y = new THREE.Vector3(0, 1, 0);
 const LOCAL_Z = new THREE.Vector3(0, 0, 1);
 const OUTLINE_RENDER_ORDER = 2;
 const CORE_RENDER_ORDER = 3;
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
-  );
-}
 
 class CircularArcCurve extends THREE.Curve<THREE.Vector3> {
   private readonly radius: number;

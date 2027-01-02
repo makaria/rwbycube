@@ -7,19 +7,23 @@ import PWAUpdatePrompt from "./components/PWAUpdatePrompt.tsx";
 import ReplayBar from "./components/ReplayBar.tsx";
 import SolvedBanner from "./components/SolvedBanner.tsx";
 import TopHud from "./components/TopHud.tsx";
-import { readInitialShareFromUrl, useCubeSession } from "./hooks/useCubeSession.ts";
+import { useCubeSession } from "./hooks/useCubeSession.ts";
 import { useMediaQuery } from "./hooks/useMediaQuery.ts";
-import { deleteFaceImage } from "./libs/imageStore.ts";
-import { createViewerPrefsStore, type ViewerPrefs } from "./libs/viewerPrefs.ts";
+import { defaultThemeImageStore } from "./libs/imageStore.ts";
+import { reportRestoreIssue } from "./libs/restoreNotice.ts";
+import { readInitialShareFromUrl } from "./libs/share.ts";
+import { DESKTOP_MEDIA_QUERY, createViewerPrefsStore, type ViewerPrefs } from "./libs/viewerPrefs.ts";
 import { ThemeStore, type CubeTheme } from "./themes/index.ts";
-import { extractThemeImageKeys, findOrphanedImageKeys } from "./themes/themeDraft.ts";
 
 const GuideDialog = lazy(() => import("./components/GuideDialog.tsx"));
 const HistoryDialog = lazy(() => import("./components/HistoryDialog.tsx"));
 const SettingsDialog = lazy(() => import("./components/SettingsDialog.tsx"));
 const ThemesDialog = lazy(() => import("./components/themes/ThemesDialog.tsx"));
 
-const themeStore = new ThemeStore();
+const themeStore = new ThemeStore({
+  imageStore: defaultThemeImageStore,
+  onRestoreIssue: reportRestoreIssue,
+});
 const viewerPrefsStore = createViewerPrefsStore();
 
 export default function App() {
@@ -31,7 +35,7 @@ export default function App() {
   const [previewTheme, setPreviewTheme] = useState<CubeTheme | null>(null);
   const [prefs, setPrefs] = useState<ViewerPrefs>(() => viewerPrefsStore.get());
 
-  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
   const [activePanel, setActivePanel] = useState<"themes" | "history" | "settings" | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [recordingShortcut, setRecordingShortcut] = useState(false);
@@ -105,7 +109,6 @@ export default function App() {
   } = useCubeSession({
     stageRef,
     timerSpanRef,
-    themeStore,
     viewerPrefsStore,
     activeTheme,
     displayedTheme,
@@ -133,8 +136,8 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden select-none">
-      <div className="relative h-full min-w-0 flex-1 overflow-hidden">
+    <div className="flex h-dvh w-full flex-col overflow-hidden select-none lg:flex-row">
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         <main
           ref={stageRef}
           className="h-full w-full touch-none"
@@ -231,7 +234,7 @@ export default function App() {
           </div>
         ) : null}
 
-        <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1.5 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:gap-2 sm:p-4">
+        <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1.5 pt-2 pr-[max(0.75rem,env(safe-area-inset-right))] pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] sm:gap-2 sm:pt-3 sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pb-3 sm:pl-[max(1rem,env(safe-area-inset-left))] lg:pb-[max(1rem,env(safe-area-inset-bottom))]">
           {customScrambleMoves !== null ? (
             <CustomScrambleBar
               moves={customScrambleMoves}
@@ -309,20 +312,20 @@ export default function App() {
               ) : null}
             </>
           )}
-
-          <MobileBottomBar
-            storageAvailable={storageAvailable}
-            historyCount={history.length}
-            canShare={customScrambleMoves === null && (session.entries.length > 0 || session.scramble.length > 0)}
-            shareCopied={shareCopied}
-            activeSheet={activePanel}
-            onShare={() => void handleShare()}
-            onOpenHistory={() => setActivePanel("history")}
-            onOpenThemes={() => setActivePanel("themes")}
-            onOpenSettings={() => setActivePanel("settings")}
-          />
         </footer>
       </div>
+
+      <MobileBottomBar
+        storageAvailable={storageAvailable}
+        historyCount={history.length}
+        canShare={customScrambleMoves === null && (session.entries.length > 0 || session.scramble.length > 0)}
+        shareCopied={shareCopied}
+        activeSheet={activePanel}
+        onShare={() => void handleShare()}
+        onOpenHistory={() => setActivePanel("history")}
+        onOpenThemes={() => setActivePanel("themes")}
+        onOpenSettings={() => setActivePanel("settings")}
+      />
 
       <Suspense fallback={null}>
         {guideOpen ? (
@@ -345,27 +348,11 @@ export default function App() {
             open
             variant={isDesktop ? "sidebar" : "sheet"}
             onClose={closePanel}
+            themeStore={themeStore}
             themes={themes}
             activeTheme={activeTheme}
             onSelectTheme={(id) => themeStore.setActiveTheme(id)}
             onPreviewTheme={setPreviewTheme}
-            onSaveTheme={(nextTheme) => {
-              themeStore.saveCustomTheme(nextTheme);
-              themeStore.setActiveTheme(nextTheme.id);
-            }}
-            onDeleteTheme={(id) => {
-              const deleted = themeStore.getThemeById(id);
-              themeStore.deleteCustomTheme(id);
-              if (deleted) {
-                const orphaned = findOrphanedImageKeys(
-                  extractThemeImageKeys(deleted),
-                  themeStore.listThemes(),
-                );
-                for (const key of orphaned) {
-                  void deleteFaceImage(key);
-                }
-              }
-            }}
           />
         ) : null}
 

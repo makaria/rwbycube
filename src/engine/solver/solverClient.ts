@@ -1,11 +1,13 @@
 import type { CubeState } from "../types.ts";
-import { cubeStateToFacelets } from "./facelets.ts";
 import type { SolveOptions, SolveResult } from "./kociemba.ts";
-import type {
-  SerializedCubie,
-  SolverWorkerRequest,
-  SolverWorkerResponse,
-} from "./solver.worker.ts";
+import {
+  SolverCancelledError,
+  serializeCubies,
+  type SolverWorkerRequest,
+  type SolverWorkerResponse,
+} from "./solverProtocol.ts";
+
+export { SolverCancelledError, isSolverCancelledError } from "./solverProtocol.ts";
 
 export interface SolverWorkerLike {
   onmessage: ((event: MessageEvent<SolverWorkerResponse>) => void) | null;
@@ -24,19 +26,11 @@ function defaultCreateWorker(): SolverWorkerLike | null {
   return new Worker(new URL("./solver.worker.ts", import.meta.url), { type: "module" });
 }
 
-function serializeCubies(state: CubeState): SerializedCubie[] {
-  return state.cubies.map((c) => ({
-    id: c.id,
-    home: c.home,
-    pos: c.pos,
-    mat: c.orientation.toTuple(),
-  }));
-}
-
 /**
  * Persistent Web Worker client for the Kociemba + Supercube solver.
  * Keeps one Worker alive so pruning tables stay cached in RAM across hints,
- * ignores stale replies via `requestId`, and lazily falls back only if Workers are unavailable.
+ * ignores stale replies via `requestId`, rejects cancellations with `SolverCancelledError`,
+ * and lazily falls back only if Workers are unavailable.
  */
 export class SolverClient {
   private readonly createWorker: () => SolverWorkerLike | null;
@@ -59,12 +53,37 @@ export class SolverClient {
     this.customSolveSync = deps?.solveSync;
   }
 
-  private async solveFallback(state: CubeState, options?: SolveOptions): Promise<SolveResult> {
-    if (this.customSolveSync) {
-      return this.customSolveSync(state, options);
+  private async runFallback(
+    requestId: number,
+    state: CubeState,
+    options?: SolveOptions,
+  ): Promise<void> {
+    try {
+      let result: SolveResult;
+      if (this.customSolveSync) {
+        result = this.customSolveSync(state, options);
+      } else {
+        const { solveCube } = await import("./index.ts");
+        if (this.disposed || this.activeRequest?.id !== requestId) {
+          return;
+        }
+        result = solveCube(state, options);
+      }
+
+      if (this.disposed || this.activeRequest?.id !== requestId) {
+        return;
+      }
+      const pending = this.activeRequest;
+      this.activeRequest = null;
+      pending.resolve(result);
+    } catch (err) {
+      if (this.disposed || this.activeRequest?.id !== requestId) {
+        return;
+      }
+      const pending = this.activeRequest;
+      this.activeRequest = null;
+      pending.reject(err instanceof Error ? err : new Error(String(err)));
     }
-    const { solveCube } = await import("./index.ts");
-    return solveCube(state, options);
   }
 
   private ensureWorker(): SolverWorkerLike | null {
@@ -102,11 +121,7 @@ export class SolverClient {
         }
         const pending = this.activeRequest;
         if (pending) {
-          this.activeRequest = null;
-          void this.solveFallback(pending.state, pending.options).then(
-            pending.resolve,
-            (err) => pending.reject(err instanceof Error ? err : new Error(String(err))),
-          );
+          void this.runFallback(pending.id, pending.state, pending.options);
         }
       };
 
@@ -129,13 +144,13 @@ export class SolverClient {
     if (this.activeRequest) {
       const pending = this.activeRequest;
       this.activeRequest = null;
-      pending.reject(new Error("SOLVE_CANCELLED"));
+      pending.reject(new SolverCancelledError());
     }
   }
 
   solve(state: CubeState, options?: SolveOptions): Promise<SolveResult> {
     if (this.disposed) {
-      return Promise.reject(new Error("SolverClient disposed"));
+      return Promise.reject(new SolverCancelledError("SolverClient disposed"));
     }
 
     this.cancel();
@@ -143,7 +158,10 @@ export class SolverClient {
     const worker = this.ensureWorker();
 
     if (!worker) {
-      return this.solveFallback(state, options);
+      return new Promise<SolveResult>((resolve, reject) => {
+        this.activeRequest = { id: requestId, state, options, resolve, reject };
+        void this.runFallback(requestId, state, options);
+      });
     }
 
     return new Promise<SolveResult>((resolve, reject) => {
@@ -151,8 +169,7 @@ export class SolverClient {
       worker.postMessage({
         type: "SOLVE",
         requestId,
-        facelets: cubeStateToFacelets(state),
-        ...(options?.solveCheckMode === "picture" ? { cubies: serializeCubies(state) } : {}),
+        cubies: serializeCubies(state),
         options,
       });
     });

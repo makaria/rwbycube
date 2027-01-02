@@ -1,5 +1,5 @@
 import type { CameraMode, LightingMode } from "../scene/index.ts";
-import { reportRestoreIssue } from "./restoreNotice.ts";
+import { reportRestoreIssue, type RestoreIssue } from "./restoreNotice.ts";
 import {
   DEFAULT_SHORTCUTS,
   parseShortcutMap,
@@ -41,11 +41,13 @@ export const DEFAULT_VIEWER_PREFS: ViewerPrefs = {
   pictureMode: false,
 };
 
+export const DESKTOP_MEDIA_QUERY = "(min-width: 1024px)";
+
 export function detectDesktopViewport(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return true;
   }
-  return window.matchMedia("(min-width: 1024px)").matches;
+  return window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
 }
 
 export function getDefaultViewerPrefs(isDesktop: boolean = detectDesktopViewport()): ViewerPrefs {
@@ -147,9 +149,10 @@ function parseViewerPrefs(raw: unknown, defaults: ViewerPrefs): ViewerPrefs | nu
 
 export function createViewerPrefsStore(
   storage?: StorageLike | null,
-  options?: { isDesktop?: boolean },
+  options?: { isDesktop?: boolean; onRestoreIssue?: (source: RestoreIssue["source"]) => void },
 ): JsonStore<ViewerPrefs> {
   const defaults = getDefaultViewerPrefs(options?.isDesktop);
+  const onRestoreIssue = options?.onRestoreIssue ?? reportRestoreIssue;
   return createJsonStore<ViewerPrefs>({
     key: STORAGE_KEY,
     storage,
@@ -158,6 +161,6 @@ export function createViewerPrefsStore(
       shortcuts: { ...defaults.shortcuts },
     }),
     parse: (raw) => parseViewerPrefs(raw, defaults),
-    onParseError: () => reportRestoreIssue("prefs"),
+    onParseError: () => onRestoreIssue("prefs"),
   });
 }

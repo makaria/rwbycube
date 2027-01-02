@@ -54,7 +54,9 @@ export type { SolveOptions, SolveResult } from "./solver/kociemba.ts";
 export type { CenterTwistCount } from "./solver/supercube.ts";
 
 export {
+  SolverCancelledError,
   SolverClient,
+  isSolverCancelledError,
   type SolverClientDeps,
   type SolverWorkerLike,
 } from "./solver/solverClient.ts";

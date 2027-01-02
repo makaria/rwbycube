@@ -1,6 +1,24 @@
+import blakeArt from "../assets/chibi/blake.png";
+import cinderArt from "../assets/chibi/cinder.png";
+import ozpinArt from "../assets/chibi/ozpin.png";
+import rubyArt from "../assets/chibi/ruby.png";
+import weissArt from "../assets/chibi/weiss.png";
+import yangArt from "../assets/chibi/yang.png";
 import rwbyThemeJson from "../../themes/rwby.theme.json" with { type: "json" };
-import { RWBY_CHIBI_FACE_ART } from "./chibiAssets.ts";
 import type { CubeFace, CubeFaceTheme, CubeTheme } from "./types.ts";
+
+/**
+ * Compressed 512x512 transparent RWBY Chibi character portraits for the built-in
+ * 3x3 picture theme.
+ */
+const RWBY_CHIBI_FACE_ART = {
+  ruby: rubyArt,
+  weiss: weissArt,
+  blake: blakeArt,
+  yang: yangArt,
+  cinder: cinderArt,
+  ozpin: ozpinArt,
+} as const;
 
 function toFaceTheme(
   face: CubeFace,

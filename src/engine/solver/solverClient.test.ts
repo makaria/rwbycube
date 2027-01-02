@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyMove, createSolvedCube } from "../index.ts";
-import type { SolverWorkerRequest, SolverWorkerResponse } from "./solver.worker.ts";
-import { SolverClient, type SolverWorkerLike } from "./solverClient.ts";
+import { applyMove, applyMoves, createSolvedCube, isSolved } from "../index.ts";
+import {
+  SolverCancelledError,
+  SolverClient,
+  isSolverCancelledError,
+  type SolverWorkerLike,
+} from "./solverClient.ts";
+import type { SolverWorkerRequest, SolverWorkerResponse } from "./solverProtocol.ts";
+import { handleSolverRequest } from "./solverWorkerHandler.ts";
 
 function createFakeWorker() {
   const posted: SolverWorkerRequest[] = [];
@@ -27,6 +33,24 @@ function createFakeWorker() {
   };
 }
 
+function createInProcessWorker(): SolverWorkerLike {
+  const worker: SolverWorkerLike = {
+    onmessage: null,
+    onerror: null,
+    postMessage: (msg) => {
+      const response = handleSolverRequest(msg);
+      queueMicrotask(() => {
+        worker.onmessage?.({ data: response } as MessageEvent<SolverWorkerResponse>);
+      });
+    },
+    terminate: () => {
+      worker.onmessage = null;
+      worker.onerror = null;
+    },
+  };
+  return worker;
+}
+
 describe("engine/solver/SolverClient", () => {
   it("reuses one persistent worker, handles solve responses, and ignores stale requestIds", async () => {
     const fake = createFakeWorker();
@@ -48,8 +72,8 @@ describe("engine/solver/SolverClient", () => {
     });
 
     const firstErr = await firstPromise;
-    expect(firstErr).toBeInstanceOf(Error);
-    expect((firstErr as Error).message).toBe("SOLVE_CANCELLED");
+    expect(firstErr).toBeInstanceOf(SolverCancelledError);
+    expect(isSolverCancelledError(firstErr)).toBe(true);
 
     fake.emit({
       type: "RESULT",
@@ -63,10 +87,18 @@ describe("engine/solver/SolverClient", () => {
     expect(fake.isTerminated()).toBe(true);
   });
 
-  it("falls back synchronously when Worker is unavailable or errors", async () => {
+  it("falls back when Worker is unavailable or errors, and respects cancel during fallback", async () => {
     const noWorker = new SolverClient({ createWorker: () => null });
     const syncRes = await noWorker.solve(applyMove(createSolvedCube(), "F2"));
     expect(syncRes.moves).toEqual(["F2"]);
+
+    // Cancelling while fallback solve is in-flight rejects with SolverCancelledError
+    const cancellingFallback = new SolverClient({ createWorker: () => null });
+    const pendingFallback = cancellingFallback
+      .solve(applyMove(createSolvedCube(), "R"))
+      .catch((e) => e);
+    cancellingFallback.cancel();
+    expect(isSolverCancelledError(await pendingFallback)).toBe(true);
 
     const fake = createFakeWorker();
     const errClient = new SolverClient({ createWorker: () => fake.worker });
@@ -76,23 +108,30 @@ describe("engine/solver/SolverClient", () => {
     expect(fallbackRes.moves).toEqual(["D'"]);
   });
 
-  it("serializes cubies for off-thread Supercube solving in picture mode", async () => {
-    const fake = createFakeWorker();
-    const client = new SolverClient({ createWorker: () => fake.worker });
+  it("executes real worker request serialization and Supercube picture-mode solving", async () => {
+    const client = new SolverClient({ createWorker: createInProcessWorker });
+    client.warmUp();
+
     const state = applyMove(createSolvedCube(), "R");
-    const promise = client.solve(state, { solveCheckMode: "picture" });
+    const colorRes = await client.solve(state, { solveCheckMode: "color" });
+    expect(isSolved(applyMoves(state, colorRes.moves), "color")).toBe(true);
 
-    expect(fake.posted[0]?.type).toBe("SOLVE");
-    if (fake.posted[0]?.type === "SOLVE") {
-      expect(fake.posted[0].cubies).toHaveLength(26);
-    }
+    const pictureRes = await client.solve(state, { solveCheckMode: "picture" });
+    expect(isSolved(applyMoves(state, pictureRes.moves), "picture")).toBe(true);
 
-    fake.emit({
-      type: "RESULT",
-      requestId: 1,
-      result: { moves: ["R'"], phase1Length: 1, phase2Length: 0, elapsedMs: 1 },
+    client.dispose();
+  });
+
+  it("returns ERROR response when worker receives invalid cubie payload", () => {
+    const res = handleSolverRequest({
+      type: "SOLVE",
+      requestId: 9,
+      cubies: [],
     });
-    const res = await promise;
-    expect(res.moves).toEqual(["R'"]);
+    expect(res.type).toBe("ERROR");
+    if (res.type === "ERROR") {
+      expect(res.requestId).toBe(9);
+      expect(res.message.length).toBeGreaterThan(0);
+    }
   });
 });

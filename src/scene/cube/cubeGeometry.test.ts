@@ -26,7 +26,7 @@ describe("scene/cubeGeometry", () => {
       expect(uniqueInitialGeos.size).toBe(1);
 
       const layoutSpy = vi.spyOn(materials, "getFaceImageLayout").mockReturnValue("full-face");
-      rig.syncMaterials(materials);
+      rig.syncMaterials();
       layoutSpy.mockRestore();
 
       const uniqueSlicedGeos = new Set(stickerMeshes.map((m) => m.geometry));

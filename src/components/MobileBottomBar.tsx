@@ -11,7 +11,8 @@ export interface MobileBottomBarProps {
 }
 
 /**
- * Mobile-only (< lg) bottom navigation bar ordered: Share · History · Themes · Settings.
+ * Mobile-only (< lg) bottom navigation bar docked to the bottom edge outside the 3D stage,
+ * absorbing safe-area insets and ordered: Share · History · Themes · Settings.
  */
 export default function MobileBottomBar({
   storageAvailable,
@@ -29,7 +30,11 @@ export default function MobileBottomBar({
   const settingsActive = activeSheet === "settings";
 
   return (
-    <div className="pointer-events-auto flex w-full max-w-lg items-center justify-around gap-1 rounded-2xl border border-black/10 bg-white/80 px-2 py-1.5 shadow-md backdrop-blur-md lg:hidden dark:border-white/15 dark:bg-zinc-900/80">
+    <nav
+      aria-label="Primary navigation"
+      className="z-10 shrink-0 touch-manipulation border-t border-black/10 bg-white/80 pt-1.5 pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.375rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] backdrop-blur-md lg:hidden dark:border-white/15 dark:bg-zinc-900/80"
+    >
+      <div className="mx-auto flex w-full max-w-lg items-center justify-around gap-1">
       <button
         type="button"
         disabled={!canShare}
@@ -114,6 +119,7 @@ export default function MobileBottomBar({
         </svg>
         <span>Settings</span>
       </button>
-    </div>
+      </div>
+    </nav>
   );
 }

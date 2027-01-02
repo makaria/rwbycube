@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CUBE_FACES, type CubeTheme } from "../themes/index.ts";
+import { prefersReducedMotion } from "./reducedMotion.ts";
 
 const PARTICLE_COUNT = 96;
 const DURATION_SEC = 1.4;
@@ -46,10 +47,7 @@ export class SolveBurstEffect {
   }
 
   trigger(theme: CubeTheme): void {
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) return;
+    if (prefersReducedMotion()) return;
 
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const face = CUBE_FACES[i % CUBE_FACES.length];

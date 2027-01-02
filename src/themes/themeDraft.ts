@@ -1,5 +1,15 @@
-import { cloneTheme, isValidCubeTheme, parseHexRgb } from "./themeStore.ts";
+import {
+  cloneTheme,
+  extractThemeImageKeys,
+  findOrphanedImageKeys,
+  parseHexRgb,
+  parseImportedThemeJson,
+  type ThemeImageStore,
+  type ThemeStore,
+} from "./themeStore.ts";
 import { CUBE_FACES, type CubeFace, type CubeTheme } from "./types.ts";
+
+export { extractThemeImageKeys, findOrphanedImageKeys, parseImportedThemeJson };
 
 /**
  * Clones a theme into an editable draft, optionally forcing a new custom ID/name.
@@ -42,70 +52,126 @@ export function findLowContrastPair(theme: CubeTheme): [CubeFace, CubeFace] | nu
 }
 
 /**
- * Parses and validates an imported theme JSON string using `isValidCubeTheme()`,
- * always generating a fresh unique custom `id` so imports create a new theme
- * rather than overwriting an existing one.
+ * Transactional editing session owning draft state and temporary uploaded face-image
+ * cleanup across upload, replace, clear, import, reset, cancel, and commit.
  */
-export function parseImportedThemeJson(
-  rawText: string,
-  existingIds?: ReadonlySet<string>,
-): CubeTheme {
-  const parsed = JSON.parse(rawText) as unknown;
-  if (!parsed || typeof parsed !== "object") {
-    throw new Error("Invalid theme JSON");
-  }
-  const obj = parsed as Partial<CubeTheme>;
-  let nextId = `imported-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  while (existingIds?.has(nextId)) {
-    nextId = `imported-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+export class ThemeDraftSession {
+  private readonly themeStore: ThemeStore;
+  private readonly imageStore?: ThemeImageStore;
+  private readonly initialDraft: CubeTheme;
+  private readonly uploadedKeys = new Set<string>();
+  private draft: CubeTheme;
+
+  constructor(source: CubeTheme, themeStore: ThemeStore, options?: { forceNew?: boolean; imageStore?: ThemeImageStore }) {
+    this.themeStore = themeStore;
+    this.imageStore = options?.imageStore ?? themeStore.getImageStore();
+    this.initialDraft = createThemeDraft(source, options?.forceNew ?? false);
+    this.draft = cloneTheme(this.initialDraft);
   }
 
-  const normalized: CubeTheme = {
-    ...(obj as CubeTheme),
-    id: nextId,
-    builtIn: false,
-  };
-  if (!isValidCubeTheme(normalized)) {
-    throw new Error("Theme JSON is missing required face colors or labels");
+  getDraft(): CubeTheme {
+    return this.draft;
   }
-  return cloneTheme(normalized);
-}
 
-/**
- * Extracts all IndexedDB image keys (`idb:<key>` -> `<key>`) referenced by `theme`.
- */
-export function extractThemeImageKeys(theme: CubeTheme): string[] {
-  const keys: string[] = [];
-  for (const face of CUBE_FACES) {
-    const src = theme.faces[face].image?.src;
-    if (src?.startsWith("idb:")) {
-      keys.push(src.slice(4));
-    }
+  getInitialDraft(): CubeTheme {
+    return this.initialDraft;
   }
-  return keys;
-}
 
-/**
- * Returns only the IndexedDB image keys from `candidateKeys` that are no longer
- * referenced by any theme in `remainingThemes`.
- */
-export function findOrphanedImageKeys(
-  candidateKeys: Iterable<string>,
-  remainingThemes: readonly CubeTheme[],
-): string[] {
-  const used = new Set<string>();
-  for (const theme of remainingThemes) {
-    for (const key of extractThemeImageKeys(theme)) {
-      used.add(key);
+  isDirty(): boolean {
+    return JSON.stringify(this.draft) !== JSON.stringify(this.initialDraft);
+  }
+
+  setDraft(next: CubeTheme): CubeTheme {
+    this.draft = next;
+    return this.draft;
+  }
+
+  private deleteKeys(keys: Iterable<string>): void {
+    if (!this.imageStore) return;
+    for (const key of keys) {
+      void this.imageStore.delete(key);
     }
   }
-  const orphaned: string[] = [];
-  const seen = new Set<string>();
-  for (const key of candidateKeys) {
-    if (!used.has(key) && !seen.has(key)) {
-      seen.add(key);
-      orphaned.push(key);
+
+  private releasePreviousFaceKey(face: CubeFace): void {
+    const src = this.draft.faces[face].image?.src;
+    if (!src?.startsWith("idb:")) return;
+    const oldKey = src.slice(4);
+    if (this.uploadedKeys.has(oldKey)) {
+      this.uploadedKeys.delete(oldKey);
+      this.deleteKeys([oldKey]);
     }
   }
-  return orphaned;
+
+  async uploadFaceImage(
+    face: CubeFace,
+    dataUrl: string,
+  ): Promise<{ draft: CubeTheme; imageSrc: string; dataUrl: string }> {
+    const imageKey = `${this.draft.id}:${face}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    if (this.imageStore) {
+      await this.imageStore.save(imageKey, dataUrl);
+    }
+    this.uploadedKeys.add(imageKey);
+    const imageSrc = `idb:${imageKey}`;
+
+    this.releasePreviousFaceKey(face);
+    const cur = this.draft.faces[face];
+    this.draft = {
+      ...this.draft,
+      faces: {
+        ...this.draft.faces,
+        [face]: {
+          ...cur,
+          image: {
+            src: imageSrc,
+            alt: cur.label,
+            layout: cur.image?.layout ?? "full-face",
+          },
+        },
+      },
+    };
+    return { draft: this.draft, imageSrc, dataUrl };
+  }
+
+  clearFaceImage(face: CubeFace): CubeTheme {
+    this.releasePreviousFaceKey(face);
+    const cur = this.draft.faces[face];
+    this.draft = {
+      ...this.draft,
+      faces: {
+        ...this.draft.faces,
+        [face]: { ...cur, image: null },
+      },
+    };
+    return this.draft;
+  }
+
+  importJson(rawText: string): CubeTheme {
+    const existingIds = new Set(this.themeStore.listThemes().map((t) => t.id));
+    const imported = parseImportedThemeJson(rawText, existingIds);
+    this.deleteKeys(this.uploadedKeys);
+    this.uploadedKeys.clear();
+    this.draft = imported;
+    return this.draft;
+  }
+
+  reset(): CubeTheme {
+    this.deleteKeys(this.uploadedKeys);
+    this.uploadedKeys.clear();
+    this.draft = cloneTheme(this.initialDraft);
+    return this.draft;
+  }
+
+  cancel(): void {
+    this.deleteKeys(this.uploadedKeys);
+    this.uploadedKeys.clear();
+  }
+
+  commit(): CubeTheme {
+    const saved = this.themeStore.saveCustomTheme(this.draft);
+    this.themeStore.setActiveTheme(saved.id);
+    // Any key referenced by the saved theme is now owned by ThemeStore.
+    this.uploadedKeys.clear();
+    return saved;
+  }
 }

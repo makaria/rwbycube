@@ -6,25 +6,31 @@ Standalone Three.js rendering layer (zero React imports). Reads canonical `CubeS
 
 | Path | Responsibility |
 | :--- | :--- |
-| `CubeViewport.ts` | Orchestrates `Scene`, `PerspectiveCamera`, `WebGLRenderer`, camera/lighting modes, zoom-preserving resize framing, and demand-driven rendering. |
+| `CubeViewport.ts` | Orchestrates `Scene`, `WebGLRenderer`, `StudioLightingRig`, `CubeCameraRig`, `CubeAppearance`, `SliceAnimator`, `CubeDragController`, effects, and the demand-driven render loop. |
 | `CubeViewport.framing.test.ts` | Pure-Node Vitest suite for `computeIdealCameraDistance`, `computeRescaledCameraDistance`, and `computeDrawingBufferSize`. |
+| `index.ts` | Minimal 6-symbol public seam (`CubeViewport`, `CubeViewportOptions`, `CommitMeta`, `MoveIntent`, `CameraMode`, `LightingMode`). |
+| `reducedMotion.ts` | Shared `prefersReducedMotion()` check used by camera, slice animator, hint arrow, and solve burst. |
 | `sliceAnimator.ts` | Queues slice turns with `MoveIntent` (`user \| silent \| autosolve`), rotates 9 cubies via `pivot.attach()`, displays an amber rim highlight on the dragged slice, settles drags with critically damped spring inertia, exposes `flushActiveTurn()` for 0ms chained flicks, runs `alignCentersSmoothly()`, and snaps zero-alloc to canonical `CubeState`. |
 | `sliceAnimator.test.ts` | Pure-Node Vitest suite for slice animation, `MoveIntent` propagation, and smooth center alignment. |
-| `camera/cameraController.ts` | Switches between lazily imported `ArcballControls` (`"free-tumble"`, default, `dampingFactor: 8`) and pole-locked `OrbitControls` (`"orbit"`), restores `camera.up`, and runs `syncAfterResize()`. |
+| `camera/cameraController.ts` | Deep `CubeCameraRig` owning `PerspectiveCamera`, zoom-preserving resize framing, overlay-inset smoothing/clamping, reset-view tween, `viewBasis` mapping, and switching between pole-locked `OrbitControls` (module default `"orbit"`; app prefs default `"free-tumble"`) and lazily imported `ArcballControls` (`dampingFactor: 8`) with persisted `enabled` state. |
+| `camera/cameraController.test.ts` | Pure-Node Vitest suite for overlay inset clamping/smoothing, reduced motion, reset tween cancel, resize zoom preservation, and async Arcball `enabled` + stale-load guards. |
 | `camera/viewBasis.ts` | Maps viewer-relative faces (`U/D/L/R/F/B` on screen) to canonical cube faces from the camera's quaternion. |
 | `camera/viewBasis.test.ts` | Pure-Node Vitest suite for camera-basis face mapping. |
-| `interaction/dragController.ts` | Raycaster state machine (`IDLE → DRAG_PENDING → DRAG_SLICE`) with pointer-aware thresholds, 8-slot smoothed velocity window, detent haptics, 0ms chained flick flushing, cached rect, and 12-triangle hover box proxy. |
+| `interaction/dragController.ts` | Raycaster state machine (`IDLE → DRAG_PENDING → DRAG_SLICE`) behind a narrowed `PointerSurface` + `onCameraEnabledChange` + `getHoverHalfExtent` seam with pointer-aware thresholds, 8-slot smoothed velocity window, detent haptics, cached rect, and corner-miss-safe 0ms chained flick flushing. |
+| `interaction/dragController.test.ts` | End-to-end pure-Node Vitest suite exercising `CubeDragController` + `dragMath` + `SliceAnimator` + `CubeAppearance`. |
 | `interaction/dragMath.ts` | Projects 2D pointer drag deltas onto 3D face tangents to select slice axis, rotation sign, and clamped screen-scaled `pxPerRad`. |
 | `interaction/dragMath.test.ts` | Pure-Node Vitest suite for raycast drag tangent projection. |
 | `hintArrow.ts` | Dual-layer glowing 3D curved arrow for the active `Hint` move: face-mounted when facing the camera, automatically switching to a camera-facing outer-rim arrow for back/bottom faces and middle slices. |
 | `hintArrow.test.ts` | Pure-Node Vitest suite for `HintArrowEffect` move switching, visibility, and disposal. |
 | `solveBurst.ts` | Lightweight `THREE.Points` solve celebration burst (`DynamicDrawUsage` positions) colored with the active theme's 6 faces. |
 | `solveBurst.test.ts` | Pure-Node Vitest suite for `SolveBurstEffect` usage hint, animation lifecycle, and disposal. |
+| `cube/cubeAppearance.ts` | Deep `CubeAppearance` owning `CubeMaterialBank` and `CubeMeshRig`, providing atomic `applyTheme()` / `setLightingMode()`, `getHoverHalfExtent()`, single `onVisualChange`, and dispose guard. |
+| `cube/cubeAppearance.test.ts` | Pure-Node Vitest suite verifying atomic theme/lighting updates, hover half extent, and late async texture suppression after dispose. |
 | `cube/cubeGeometry.ts` | Configurable `computeCubeGapMetrics()` + lazy 3×3 sliced UV geometries + spherical inner core + 26-cubie mesh hierarchy (`createCubeMeshRig`). |
 | `cube/cubeGeometry.test.ts` | Pure-Node Vitest suite verifying spherical core clearances and gap metrics. |
-| `cube/cubeMaterials.ts` | PBR (`MeshPhysicalMaterial`) + Unlit (`MeshBasicMaterial`) material bank, per-face async texture generations, transparent PNG compositing, 3×3 UV layouts, pill face-label overlays, and `.dispose()`. |
-| `cube/cubeMaterials.test.ts` | Pure-Node Vitest suite for aspect-preserving `computeContainDrawRect` and constructor `onTextureReady` callbacks for initial image themes. |
-| `studioLighting.ts` | Switchable `studio` / `glossy` / `unlit` lighting via lazily baked 64px `RoomEnvironment` IBL + Hemisphere/Directional lights + camera-grounded soft contact shadow. |
+| `cube/cubeMaterials.ts` | PBR (`MeshPhysicalMaterial`) + Unlit (`MeshBasicMaterial`) material bank, per-face async texture generations, injectable `resolveImageSrc`, transparent PNG compositing, 3×3 UV layouts, pill face-label overlays, and `.dispose()`. |
+| `cube/cubeMaterials.test.ts` | Pure-Node Vitest suite for aspect-preserving `computeContainDrawRect`, constructor `onTextureReady`, `idb:` resolution, and stale generation cancellation. |
+| `studioLighting.ts` | Switchable `studio` / `glossy` / `unlit` lighting owning `renderer.toneMapping` / `toneMappingExposure`, lazily baked 64px `RoomEnvironment` IBL, Hemisphere/Directional lights, and camera-grounded soft contact shadow. |
 | `mathBridge.ts` | Zero-alloc conversion of Layer A `RotationMatrix3` → `THREE.Quaternion` and `MoveSpec` → `{ axis, angle }`. |
 | `mathBridge.test.ts` | Pure-Node Vitest parity check verifying all 27 moves against Three.js quaternions. |
 
@@ -66,7 +72,7 @@ THREE.Scene
 - `outputColorSpace = THREE.SRGBColorSpace` + `NeutralToneMapping` (`exposure = 1.08`) keeps RWBY brand colors accurate instead of shifting yellows/whites.
 - `CubeViewport.create()` stages scene setup, 64px `RoomEnvironment` PMREM bake, and `renderer.compileAsync()` across `scheduler.yield()` checkpoints so startup stays non-blocking.
 - `PMREMGenerator` bakes `RoomEnvironment` once at 64px (`0.04` blur sigma) when first needed, then immediately disposes the temporary `RoomEnvironment` and `PMREMGenerator`.
-- Transparent PNG/WebP face images are composited over `faceTheme.color` using aspect-preserving `computeContainDrawRect()`, supporting both `full-face` (3×3 UV slicing) and `per-sticker` layouts, with high-contrast pill overlays when `showFaceLabels` is enabled.
+- Transparent PNG/WebP face images are composited over `faceTheme.color` using aspect-preserving `computeContainDrawRect()`, supporting both `full-face` (3×3 UV slicing) and `tile` layouts, with high-contrast pill overlays when `showFaceLabels` is enabled.
 
 ### 4. Responsive Framing & 0% Idle GPU (`CubeViewport.ts`)
 - Computes camera distance from `min(vFOV, hFOV)` against `CUBE_BOUNDING_RADIUS = 2.6` (`(2.95 / 2) * √3 ≈ 2.55`) so tall portrait phones (`375×812`) never clip the cube, and rescales proportionally via `computeRescaledCameraDistance` + `syncAfterResize()` on resize, orientation, or sidebar toggles.

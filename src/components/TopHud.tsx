@@ -67,7 +67,7 @@ export default function TopHud({
   const withShortcut = (label: string, combo: string | null) =>
     combo ? `${label} (${formatShortcutDisplay(combo, isMac)})` : label;
   return (
-    <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 sm:items-center sm:p-4">
+    <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] sm:items-center sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pb-4 sm:pl-[max(1rem,env(safe-area-inset-left))]">
       <div className="pointer-events-auto flex min-w-0 items-center gap-2">
         <h1 className="sr-only text-base font-semibold tracking-tight sm:not-sr-only sm:text-lg">
           RWBY Cube

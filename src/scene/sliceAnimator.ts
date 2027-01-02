@@ -10,6 +10,7 @@ import {
 } from "../engine/index.ts";
 import type { CubeMeshRig } from "./cube/cubeGeometry.ts";
 import { moveSpecToAxisAngle, rotationMatrixToQuaternion } from "./mathBridge.ts";
+import { prefersReducedMotion } from "./reducedMotion.ts";
 
 export type MoveIntent = "user" | "silent" | "autosolve";
 
@@ -73,13 +74,6 @@ interface CenterAlignTween {
 }
 
 const AXIS_INDEX = { x: 0, y: 1, z: 2 } as const;
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
-  );
-}
 
 /**
  * Animates queued and pointer-dragged cube slice turns using a reusable `THREE.Group` pivot + `.attach()`

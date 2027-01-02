@@ -2,12 +2,12 @@ import { useRef } from "react";
 import {
   CUBE_FACES,
   RWBY_CHARACTER_COLORS,
-  themeHasImages,
+  findLowContrastPair,
+  shouldAutoAlignCenters,
   type CubeFace,
   type CubeTheme,
   type FaceImageLayout,
 } from "../../themes/index.ts";
-import { findLowContrastPair } from "../../themes/themeDraft.ts";
 import SettingSwitch from "../SettingSwitch.tsx";
 
 const QUICK_SWATCHES = Object.values(RWBY_CHARACTER_COLORS);
@@ -152,7 +152,7 @@ export default function ThemeEditor({
         <SettingSwitch
           label="Auto-Align Centers on Solve"
           description="Smoothly rotate twisted center tiles upright when finishing a Standard-mode solve."
-          checked={draft.autoAlignCenters ?? themeHasImages(draft)}
+          checked={shouldAutoAlignCenters(draft)}
           onChange={(next) => onChangeDraft({ ...draft, autoAlignCenters: next })}
         />
       </div>

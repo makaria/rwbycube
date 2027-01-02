@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { FACE_NORMALS, type GridVector3 } from "../../engine/index.ts";
-import type { CubeCameraController } from "../camera/cameraController.ts";
 import type { CubeMeshRig } from "../cube/cubeGeometry.ts";
 import type { SliceAnimator } from "../sliceAnimator.ts";
 import {
@@ -22,29 +21,49 @@ const DOUBLE_TURN_FLICK_VELOCITY_RAD_S = 5.5;
 const VELOCITY_BUFFER_SIZE = 8;
 const VELOCITY_WINDOW_MS = 75;
 const VELOCITY_STALE_MS = 35;
-const CUBE_HOVER_BOX = new THREE.Box3(
-  new THREE.Vector3(-1.475, -1.475, -1.475),
-  new THREE.Vector3(1.475, 1.475, 1.475),
-);
+
+export interface PointerSurface {
+  style: { cursor: string };
+  getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+  addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
+  removeEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions,
+  ): void;
+  setPointerCapture?(pointerId: number): void;
+  hasPointerCapture?(pointerId: number): boolean;
+  releasePointerCapture?(pointerId: number): void;
+}
 
 /**
  * Explicit state machine (`IDLE -> DRAG_PENDING -> DRAG_SLICE`) bridging Three.js Raycaster
- * pointer hits with `SliceAnimator` and `CubeCameraController`.
+ * pointer hits with `SliceAnimator` and a narrow camera-lock callback.
  */
 export class CubeDragController {
-  private readonly domElement: HTMLElement;
+  private readonly domElement: PointerSurface;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly cubeRig: CubeMeshRig;
   private readonly sliceAnimator: SliceAnimator;
-  private readonly cameraController: CubeCameraController;
+  private readonly onCameraEnabledChange: (enabled: boolean) => void;
   private readonly requestRender: () => void;
   private readonly onDetentCross?: () => void;
+  private readonly getHoverHalfExtent: () => number;
+  private readonly now: () => number;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly worldNormal = new THREE.Vector3();
   private readonly normalMatrix = new THREE.Matrix3();
   private readonly hitPoint = new THREE.Vector3();
+  private readonly hoverBox = new THREE.Box3(
+    new THREE.Vector3(-1.475, -1.475, -1.475),
+    new THREE.Vector3(1.475, 1.475, 1.475),
+  );
   private readonly sampleTimes = new Float64Array(VELOCITY_BUFFER_SIZE);
   private readonly sampleAngles = new Float64Array(VELOCITY_BUFFER_SIZE);
 
@@ -60,37 +79,43 @@ export class CubeDragController {
   private cubiePos: GridVector3 = [0, 0, 0];
   private faceNormal: GridVector3 = [0, 0, 1];
   private sliceCandidate: DragSliceCandidate | null = null;
-  private cachedRect: DOMRect | null = null;
+  private cachedRect: { left: number; top: number; width: number; height: number } | null = null;
 
   constructor(options: {
-    domElement: HTMLElement;
+    domElement: PointerSurface;
     camera: THREE.PerspectiveCamera;
     cubeRig: CubeMeshRig;
     sliceAnimator: SliceAnimator;
-    cameraController: CubeCameraController;
+    onCameraEnabledChange: (enabled: boolean) => void;
     requestRender: () => void;
     onDetentCross?: () => void;
+    getHoverHalfExtent?: () => number;
+    now?: () => number;
   }) {
     this.domElement = options.domElement;
     this.camera = options.camera;
     this.cubeRig = options.cubeRig;
     this.sliceAnimator = options.sliceAnimator;
-    this.cameraController = options.cameraController;
+    this.onCameraEnabledChange = options.onCameraEnabledChange;
     this.requestRender = options.requestRender;
     this.onDetentCross = options.onDetentCross;
+    this.getHoverHalfExtent = options.getHoverHalfExtent ?? (() => this.cubeRig.getHoverHalfExtent());
+    this.now = options.now ?? (() => performance.now());
 
     // Capture-phase pointerdown runs before OrbitControls/ArcballControls so cube hits preempt orbiting.
-    this.domElement.addEventListener("pointerdown", this.handlePointerDown, { capture: true });
-    this.domElement.addEventListener("pointermove", this.handlePointerMove);
-    this.domElement.addEventListener("pointerup", this.handlePointerUp);
-    this.domElement.addEventListener("pointercancel", this.handlePointerCancel);
+    this.domElement.addEventListener("pointerdown", this.handlePointerDown as EventListener, {
+      capture: true,
+    });
+    this.domElement.addEventListener("pointermove", this.handlePointerMove as EventListener);
+    this.domElement.addEventListener("pointerup", this.handlePointerUp as EventListener);
+    this.domElement.addEventListener("pointercancel", this.handlePointerCancel as EventListener);
   }
 
   invalidateRect(): void {
     this.cachedRect = null;
   }
 
-  private getElementRect(): DOMRect {
+  private getElementRect(): { left: number; top: number; width: number; height: number } {
     if (!this.cachedRect) {
       this.cachedRect = this.domElement.getBoundingClientRect();
     }
@@ -112,7 +137,10 @@ export class CubeDragController {
 
   private raycastHoverCube(clientX: number, clientY: number, forceFreshRect = false): boolean {
     if (!this.updateRaycaster(clientX, clientY, forceFreshRect)) return false;
-    return this.raycaster.ray.intersectsBox(CUBE_HOVER_BOX);
+    const h = this.getHoverHalfExtent();
+    this.hoverBox.min.set(-h, -h, -h);
+    this.hoverBox.max.set(h, h, h);
+    return this.raycaster.ray.intersectsBox(this.hoverBox);
   }
 
   private resetVelocityBuffer(): void {
@@ -176,7 +204,7 @@ export class CubeDragController {
     this.lastAngle = 0;
     this.crossedDetent = false;
     this.resetVelocityBuffer();
-    this.cameraController.setEnabled(true);
+    this.onCameraEnabledChange(true);
     this.domElement.style.cursor = "grab";
   }
 
@@ -190,14 +218,15 @@ export class CubeDragController {
     }
 
     if (this.sliceAnimator.hasQueuedTurns()) return;
-    if (this.sliceAnimator.isAnimating()) {
-      if (!this.raycastHoverCube(event.clientX, event.clientY, true)) return;
-      // 0ms chained flicks: immediately commit the finishing snap so the next turn never orbits.
-      this.sliceAnimator.flushActiveTurn();
-    }
-
-    const hit = this.raycastCube(event.clientX, event.clientY);
+    let hit = this.raycastCube(event.clientX, event.clientY);
     if (!hit || !hit.face) return;
+
+    if (this.sliceAnimator.isAnimating()) {
+      // Only flush an active turn once we know the pointer hit an actual cubie mesh (not a corner AABB miss).
+      this.sliceAnimator.flushActiveTurn();
+      hit = this.raycastCube(event.clientX, event.clientY);
+      if (!hit || !hit.face) return;
+    }
 
     const cubieId = hit.object.userData.cubieId as string | undefined;
     if (!cubieId) return;
@@ -216,13 +245,13 @@ export class CubeDragController {
     this.activePointerId = event.pointerId;
     this.startX = event.clientX;
     this.startY = event.clientY;
-    this.startMs = performance.now();
+    this.startMs = this.now();
     this.lastAngle = 0;
     this.crossedDetent = false;
     this.resetVelocityBuffer();
     this.phase = "DRAG_PENDING";
 
-    this.cameraController.setEnabled(false);
+    this.onCameraEnabledChange(false);
     this.domElement.setPointerCapture?.(event.pointerId);
     this.domElement.style.cursor = "grabbing";
   };
@@ -247,6 +276,7 @@ export class CubeDragController {
         event.pointerType === "touch" ? TOUCH_DRAG_THRESHOLD_PX : MOUSE_DRAG_THRESHOLD_PX;
       if (Math.hypot(dx, dy) < thresholdPx) return;
 
+      const rect = this.getElementRect();
       const candidate = resolveDragSlice({
         cubiePos: this.cubiePos,
         faceNormal: this.faceNormal,
@@ -254,8 +284,8 @@ export class CubeDragController {
         deltaX: dx,
         deltaY: dy,
         camera: this.camera,
-        width: this.domElement.clientWidth || 1,
-        height: this.domElement.clientHeight || 1,
+        width: rect.width || 1,
+        height: rect.height || 1,
       });
 
       if (!candidate || !this.sliceAnimator.beginDrag(candidate.axis, candidate.layer)) {
@@ -276,7 +306,7 @@ export class CubeDragController {
       const rawAngle = Math.max(-Math.PI, Math.min(Math.PI, projPx / this.sliceCandidate.pxPerRad));
       const angle = rawAngle * this.sliceCandidate.sign;
 
-      const now = performance.now();
+      const now = this.now();
       this.recordSample(now, angle);
       this.lastAngle = angle;
 
@@ -295,11 +325,11 @@ export class CubeDragController {
   private readonly handlePointerUp = (event: PointerEvent): void => {
     if (event.pointerId !== this.activePointerId) return;
     if (this.domElement.hasPointerCapture?.(event.pointerId)) {
-      this.domElement.releasePointerCapture(event.pointerId);
+      this.domElement.releasePointerCapture?.(event.pointerId);
     }
 
     if (this.phase === "DRAG_SLICE" && this.sliceCandidate) {
-      const now = performance.now();
+      const now = this.now();
       const releaseVelocity = this.computeReleaseVelocity(now);
       const absAngle = Math.abs(this.lastAngle);
       const absVel = Math.abs(releaseVelocity);
@@ -338,9 +368,11 @@ export class CubeDragController {
 
   dispose(): void {
     this.cancelActiveDrag();
-    this.domElement.removeEventListener("pointerdown", this.handlePointerDown, { capture: true });
-    this.domElement.removeEventListener("pointermove", this.handlePointerMove);
-    this.domElement.removeEventListener("pointerup", this.handlePointerUp);
-    this.domElement.removeEventListener("pointercancel", this.handlePointerCancel);
+    this.domElement.removeEventListener("pointerdown", this.handlePointerDown as EventListener, {
+      capture: true,
+    });
+    this.domElement.removeEventListener("pointermove", this.handlePointerMove as EventListener);
+    this.domElement.removeEventListener("pointerup", this.handlePointerUp as EventListener);
+    this.domElement.removeEventListener("pointercancel", this.handlePointerCancel as EventListener);
   }
 }
