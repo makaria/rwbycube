@@ -23,14 +23,27 @@ function getRelativePath(url, scope) {
   return url.pathname.slice(scopePath.length).replace(/^\/+/, "");
 }
 
+async function sha256Prefix(buffer, length) {
+  const digest = await self.crypto.subtle.digest("SHA-256", buffer);
+  const bytes = new Uint8Array(digest);
+  let hex = "";
+  for (let i = 0; i < bytes.length && hex.length < length; i++) {
+    hex += bytes[i].toString(16).padStart(2, "0");
+  }
+  return hex.slice(0, length);
+}
+
 // Safari rejects redirected responses returned directly to navigation requests.
 async function cleanResponse(response) {
   if (!response.redirected) return response;
   const body = await response.arrayBuffer();
+  const headers = new Headers(response.headers);
+  headers.delete("content-encoding");
+  headers.set("content-length", String(body.byteLength));
   return new Response(body, {
     status: response.status,
     statusText: response.statusText,
-    headers: new Headers(response.headers),
+    headers,
   });
 }
 
@@ -58,11 +71,27 @@ async function precacheEntry(cache, entry, scope) {
     }
   }
 
+  let fetchUrl = resolvedUrl;
+  if (!entry.immutable && entry.revision) {
+    const busted = new URL(resolvedUrl);
+    busted.searchParams.set("__sw_rev", entry.revision);
+    fetchUrl = busted.href;
+  }
+
   const response = await fetch(
-    new Request(resolvedUrl, { cache: entry.immutable ? "default" : "reload" }),
+    new Request(fetchUrl, { cache: entry.immutable ? "default" : "reload" }),
   );
   if (!response.ok) {
     throw new Error(`Precache failed (${response.status}) for ${entry.url}`);
+  }
+  if (entry.revision && self.crypto?.subtle) {
+    const body = await response.clone().arrayBuffer();
+    const actual = await sha256Prefix(body, entry.revision.length);
+    if (actual !== entry.revision) {
+      throw new Error(
+        `Precache revision mismatch for ${entry.url}: expected ${entry.revision}, got ${actual}`,
+      );
+    }
   }
   const clean = await cleanResponse(response);
   await cache.put(resolvedUrl, clean);
@@ -186,12 +215,7 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
 
         try {
-          const networkResponse = await fetch(request);
-          if (networkResponse.ok) {
-            const clean = await cleanResponse(networkResponse.clone());
-            event.waitUntil(cache.put(indexUrl, clean));
-          }
-          return networkResponse;
+          return await fetch(request);
         } catch {
           return Response.error();
         }
@@ -214,6 +238,8 @@ self.addEventListener("fetch", (event) => {
         if (networkResponse.ok) {
           const runtime = await caches.open(RUNTIME_CACHE_NAME);
           event.waitUntil(runtime.put(request, networkResponse.clone()));
+        } else if (networkResponse.status === 404 && relPath?.startsWith("assets/")) {
+          event.waitUntil(self.registration.update().catch(() => {}));
         }
         return networkResponse;
       } catch {
